@@ -1,6 +1,8 @@
 services:
   musicmon:
-    build: .
+    image: ghcr.io/victorydiv/musicmon:latest
+    # To build from local source instead, comment out 'image' and uncomment:
+    # build: .
     container_name: musicmon
     environment:
       - PUID=1000

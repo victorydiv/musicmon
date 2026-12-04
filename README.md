@@ -40,9 +40,16 @@ converted down to a more space-efficient format automatically.
    ports:
      - "8080:8080"
    ```
-3. Build and run:
+3. Pull and run (the image is built by GitHub Actions on every push to
+   `main` and published to `ghcr.io/victorydiv/musicmon`):
    ```sh
-   docker compose up -d --build
+   docker compose pull && docker compose up -d
+   ```
+   Run the same command again later to update to the newest build. While the
+   repo/package is private, log in once on the host first with a GitHub
+   personal access token that has the `read:packages` scope:
+   ```sh
+   echo <token> | docker login ghcr.io -u victorydiv --password-stdin
    ```
 4. Open `http://<nas-ip>:<port>` to review and approve pending conversions,
    and check logs:
