@@ -2,7 +2,6 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="refresh" content="10">
 <title>musicmon</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
 <style>
@@ -10,7 +9,18 @@
   h1 { margin-bottom: 0.2rem; display:flex; align-items:center; gap:.6rem; }
   h1 img { width:44px; height:44px; }
   h1 .mon { color:#FED100; }
-  h2 { margin-top: 2rem; border-bottom: 1px solid #444; padding-bottom: .25rem; }
+  details.section { margin-top: 1.4rem; }
+  details.section > summary { cursor:pointer; list-style:none; font-size:1.3em; font-weight:700;
+                              border-bottom:1px solid #444; padding:.25rem 0; user-select:none; }
+  details.section > summary::-webkit-details-marker { display:none; }
+  details.section > summary::before { content:"▸"; display:inline-block; width:1.1em; color:#888;
+                                      transition: transform .15s; }
+  details.section[open] > summary::before { transform: rotate(90deg); }
+  details.section > summary .count { display:inline-block; min-width:1.6em; text-align:center;
+                                     font-size:.6em; vertical-align:middle; margin-left:.4rem;
+                                     background:#2a2a2a; color:#ccc; border-radius:999px; padding:.15rem .55rem; }
+  details.section > summary .count.hot { background:#FED100; color:#000; }
+  .section-body { padding-top:.4rem; }
   .muted { color:#888; font-size:.85em; }
   .empty { color:#888; font-style: italic; }
   details.album { background:#161616; border:1px solid #333; border-radius:6px;
@@ -38,9 +48,9 @@
 </style>
 </head>
 <body>
-<h1><img src="{{ url_for('static', filename='logo.svg') }}" alt="">music<span class="mon">mon</span></h1>
-<p class="muted">Watching: {{ watch_dir }} &middot; refreshes every 10s</p>
-<span class="queue-badge">Queue: {{ queued|length }} waiting &middot; {{ processing|length }} converting</span>
+<h1><img src="{{ url_for('static', filename='logo.svg') }}" alt=""><span>music<span class="mon">mon</span></span></h1>
+<p class="muted">Watching: {{ watch_dir }} &middot; <span id="live-status">live updates every 10s</span></p>
+<span class="queue-badge" id="queue-badge">Queue: {{ queued|length }} waiting &middot; {{ processing|length }} converting</span>
 
 {% macro task_card(t, approve_label="Approve") %}
   <div class="task">
@@ -59,9 +69,16 @@
   </div>
 {% endmacro %}
 
-{% macro album_group(albums, approve_label) %}
+{% macro section(key, title, count, hot=false) %}
+<details class="section" id="sec-{{ key }}" data-key="sec:{{ key }}">
+  <summary>{{ title }}<span class="count{{ ' hot' if hot and count }}">{{ count }}</span></summary>
+  <div class="section-body">{{ caller() }}</div>
+</details>
+{% endmacro %}
+
+{% macro album_group(albums, approve_label, prefix) %}
   {% for album in albums %}
-    <details class="album">
+    <details class="album" data-key="{{ prefix }}:{{ album.dest_dir }}">
       <summary>{{ album.album_name }} ({{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }})</summary>
       <form method="post" action="{{ url_for('approve_album') }}" class="album-actions">
         <input type="hidden" name="dest_dir" value="{{ album.dest_dir }}">
@@ -74,39 +91,119 @@
   {% endfor %}
 {% endmacro %}
 
-<h2>Pending review ({{ pending_albums|map(attribute="tasks")|map("length")|sum }})</h2>
-{{ album_group(pending_albums, "Approve") }}
+{% set n_pending = pending_albums|map(attribute="tasks")|map("length")|sum %}
+{% call section("pending", "Pending review", n_pending, hot=true) %}
+{{ album_group(pending_albums, "Approve", "pending") }}
+{% endcall %}
 
-<h2>Needs attention ({{ error_albums|map(attribute="tasks")|map("length")|sum }})</h2>
-{{ album_group(error_albums, "Retry") }}
+{% set n_error = error_albums|map(attribute="tasks")|map("length")|sum %}
+{% call section("error", "Needs attention", n_error, hot=true) %}
+{{ album_group(error_albums, "Retry", "error") }}
+{% endcall %}
 
-<h2>Queued ({{ queued|length }})</h2>
+{% call section("queued", "Queued", queued|length) %}
 {% for t in queued %}
   <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
 {% else %}
   <p class="empty">Nothing waiting for a worker.</p>
 {% endfor %}
+{% endcall %}
 
-<h2>Processing ({{ processing|length }})</h2>
+{% call section("processing", "Processing", processing|length) %}
 {% for t in processing %}
   <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
 {% else %}
   <p class="empty">Idle.</p>
 {% endfor %}
+{% endcall %}
 
-<h2>Recently completed</h2>
+{% call section("done", "Recently completed", done|length) %}
 {% for t in done[-20:]|reverse %}
   <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
 {% else %}
   <p class="empty">Nothing yet.</p>
 {% endfor %}
+{% endcall %}
 
-<h2>Skipped ({{ skipped|length }})</h2>
+{% call section("skipped", "Skipped", skipped|length) %}
 {% for t in skipped %}
   <div class="task-plain">{{ t.source }}</div>
 {% else %}
   <p class="empty">None.</p>
 {% endfor %}
+{% endcall %}
+
+<script>
+(() => {
+  const REFRESH_MS = 10000;
+  const OPEN_KEY = "musicmon-open";
+  const SCROLL_KEY = "musicmon-scroll";
+
+  // ---- remember which sections / albums are expanded ----
+  const openSet = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]"));
+  const applyOpen = root => root.querySelectorAll("details[data-key]")
+    .forEach(d => { d.open = openSet.has(d.dataset.key); });
+  document.addEventListener("toggle", e => {
+    const d = e.target;
+    if (!d.dataset || !d.dataset.key) return;
+    d.open ? openSet.add(d.dataset.key) : openSet.delete(d.dataset.key);
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...openSet]));
+  }, true);
+
+  // ---- keep scroll position across approve/skip submits ----
+  document.addEventListener("submit", () => sessionStorage.setItem(SCROLL_KEY, scrollY), true);
+  const savedScroll = sessionStorage.getItem(SCROLL_KEY);
+  sessionStorage.removeItem(SCROLL_KEY);
+
+  // Server HTML each section body was last rendered from (before open state applied).
+  const lastHtml = {};
+  document.querySelectorAll("details.section").forEach(sec => {
+    lastHtml[sec.id] = sec.querySelector(".section-body").innerHTML;
+  });
+  applyOpen(document);
+  if (savedScroll !== null) scrollTo(0, +savedScroll);
+
+  // Don't clobber a section while the user is typing in it.
+  const isBusy = el =>
+    (el.contains(document.activeElement) && document.activeElement.matches("input, textarea")) ||
+    [...el.querySelectorAll("input[type=text]")].some(i => i.value !== i.defaultValue);
+
+  const status = document.getElementById("live-status");
+
+  async function refresh() {
+    if (document.hidden) return;
+    let doc;
+    try {
+      const r = await fetch(location.pathname, { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    } catch {
+      status.textContent = "connection lost, retrying…";
+      return;
+    }
+    status.textContent = "live · updated " + new Date().toLocaleTimeString();
+
+    const badge = doc.getElementById("queue-badge");
+    if (badge) document.getElementById("queue-badge").innerHTML = badge.innerHTML;
+
+    doc.querySelectorAll("details.section").forEach(nsec => {
+      const sec = document.getElementById(nsec.id);
+      if (!sec) return;
+      const summary = sec.querySelector("summary"), nsummary = nsec.querySelector("summary");
+      if (summary.innerHTML !== nsummary.innerHTML) summary.innerHTML = nsummary.innerHTML;
+
+      const body = sec.querySelector(".section-body"), nbody = nsec.querySelector(".section-body");
+      if (lastHtml[sec.id] === nbody.innerHTML || isBusy(body)) return;
+      lastHtml[sec.id] = nbody.innerHTML;
+      applyOpen(nbody);
+      body.replaceWith(document.importNode(nbody, true));
+    });
+  }
+
+  setInterval(refresh, REFRESH_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+})();
+</script>
 
 </body>
 </html>
