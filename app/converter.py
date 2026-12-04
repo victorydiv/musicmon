@@ -1,0 +1,195 @@
+import logging
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from app import config, state
+
+log = logging.getLogger("musicmon.converter")
+
+_INVALID_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def wait_until_stable(path: Path) -> bool:
+    """Poll the file's size until it stops changing (or it disappears/times out).
+
+    Returns True once the file has been stable for STABILITY_SECONDS, or False
+    if the file vanished or the overall wait exceeded STABILITY_TIMEOUT.
+    """
+    deadline = time.monotonic() + config.STABILITY_TIMEOUT
+    last_size = -1
+    stable_since = None
+
+    while time.monotonic() < deadline:
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            log.debug("File disappeared while waiting for stability: %s", path)
+            return False
+
+        now = time.monotonic()
+        if size != last_size:
+            last_size = size
+            stable_since = now
+        elif stable_since is not None and (now - stable_since) >= config.STABILITY_SECONDS:
+            return True
+
+        time.sleep(config.STABILITY_POLL_INTERVAL)
+
+    log.warning("Timed out waiting for file to stabilize: %s", path)
+    return False
+
+
+def read_album_tag(path: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format_tags=album",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def sanitize_folder_name(name: str) -> str:
+    cleaned = _INVALID_FOLDER_CHARS.sub("_", name).strip().rstrip(".")
+    return cleaned or "Unknown Album"
+
+
+def ensure_album_folder(src: Path) -> Path:
+    """Move src into a sibling folder named after its ALBUM tag, if not already there."""
+    album = read_album_tag(src)
+    if not album:
+        return src
+
+    target_name = sanitize_folder_name(album)
+    if src.parent.name.strip().lower() == target_name.strip().lower():
+        return src
+
+    target_dir = src.parent / target_name
+    target_path = target_dir / src.name
+    if target_path.exists():
+        log.warning("Album folder target already exists, leaving in place: %s", target_path)
+        return src
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    state.mark_ignored(target_path)
+    log.info("Moving into album folder: %s -> %s", src, target_path)
+    try:
+        shutil.move(str(src), str(target_path))
+    except OSError as exc:
+        log.error("Failed to move %s into album folder: %s", src, exc)
+        return src
+    return target_path
+
+
+def convert_file(src: Path) -> bool:
+    """Fully-automatic path: wait, organize, then transcode. Used when
+    REQUIRE_APPROVAL is disabled.
+    """
+    if not src.exists():
+        return False
+
+    if not wait_until_stable(src):
+        return False
+
+    if config.ORGANIZE_BY_ALBUM:
+        src = ensure_album_folder(src)
+
+    return transcode(src)
+
+
+def execute_task(task) -> bool:
+    """Apply an approved (possibly user-edited) task: move then transcode."""
+    src = Path(task.source)
+    if not src.exists():
+        log.error("Source no longer exists: %s", src)
+        return False
+
+    if not wait_until_stable(src):
+        return False
+
+    dest_dir = Path(task.dest_dir)
+    final_src = dest_dir / task.filename
+
+    if final_src != src:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if final_src.exists():
+            log.error("Destination already exists: %s", final_src)
+            return False
+        state.mark_ignored(final_src)
+        log.info("Moving: %s -> %s", src, final_src)
+        try:
+            shutil.move(str(src), str(final_src))
+        except OSError as exc:
+            log.error("Failed to move %s: %s", src, exc)
+            return False
+        src = final_src
+
+    return transcode(src)
+
+
+def transcode(src: Path) -> bool:
+    """Convert a FLAC file at `src` to a 320kbps-style MP3 in place.
+
+    Returns True if the conversion (and optional deletion of the source)
+    succeeded, False otherwise.
+    """
+    dest = src.with_suffix(".mp3")
+
+    if dest.exists() and not config.OVERWRITE_EXISTING:
+        log.warning("Destination already exists, skipping: %s", dest)
+        return False
+
+    tmp_dest = dest.with_suffix(".mp3.part")
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", str(src),
+        "-map", "0:a:0",
+        "-map", "0:v:0?",
+        "-codec:a", "libmp3lame",
+        "-b:a", config.MP3_BITRATE,
+        "-codec:v", "copy",
+        "-map_metadata", "0",
+        "-id3v2_version", "3",
+        "-f", "mp3",
+        str(tmp_dest),
+    ]
+
+    log.info("Converting: %s -> %s", src, dest)
+    try:
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+    except FileNotFoundError:
+        log.error("ffmpeg executable not found; is it installed in the image?")
+        return False
+
+    if result.returncode != 0 or not tmp_dest.exists() or tmp_dest.stat().st_size == 0:
+        log.error(
+            "ffmpeg failed for %s (exit %s):\n%s", src, result.returncode, result.stdout
+        )
+        tmp_dest.unlink(missing_ok=True)
+        return False
+
+    os.replace(tmp_dest, dest)
+
+    if config.DELETE_ORIGINAL:
+        try:
+            src.unlink()
+        except OSError as exc:
+            log.error("Converted %s but failed to delete original: %s", src, exc)
+            return False
+
+    log.info("Done: %s", dest)
+    return True

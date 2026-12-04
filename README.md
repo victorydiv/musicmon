@@ -1,0 +1,101 @@
+<p align="center"><img src="app/static/logo.svg" width="128" alt="musicmon logo"></p>
+
+# musicmon
+
+Watches a music folder (recursively) for FLAC files and transcodes each one
+to a 320kbps MP3 in place, deleting the original FLAC afterwards. Designed to
+sit alongside an *arr stack (Lidarr, etc.) so lossless downloads get
+converted down to a more space-efficient format automatically.
+
+## How it works
+
+- On startup, recursively scans `WATCH_DIR` for existing `.flac` files and
+  queues them for conversion.
+- Then watches the folder tree for new/moved-in `.flac` files using
+  `watchdog` (inotify).
+- Before converting, waits until a file's size stops changing for
+  `STABILITY_SECONDS` seconds, so partially-written/copied files aren't
+  processed prematurely.
+- By default (`REQUIRE_APPROVAL=true`), nothing is moved or converted
+  automatically. Instead, each stabilized file is queued as a pending task
+  with a proposed destination folder (based on its `ALBUM` tag) and shown in
+  a web UI, where you can edit the folder/filename and approve, retry, or
+  skip it. Set `REQUIRE_APPROVAL=false` to fall back to fully-automatic
+  processing (organize + convert immediately, no UI interaction needed).
+- Converts with `ffmpeg` (`libmp3lame`, 320kbps by default), preserving tags
+  and embedded cover art, writes to a `.part` file, then atomically renames
+  it to `<name>.mp3` next to the original.
+- Deletes the source `.flac` once the MP3 is confirmed written (disable with
+  `DELETE_ORIGINAL=false` to keep both).
+
+## Quick start
+
+1. Edit `docker-compose.yml` and point the volume at your music library:
+   ```yaml
+   volumes:
+     - /path/to/your/music:/music
+   ```
+2. Pick a host port for the web UI (left side of the `ports:` mapping):
+   ```yaml
+   ports:
+     - "8080:8080"
+   ```
+3. Build and run:
+   ```sh
+   docker compose up -d --build
+   ```
+4. Open `http://<nas-ip>:<port>` to review and approve pending conversions,
+   and check logs:
+   ```sh
+   docker compose logs -f
+   ```
+
+## Configuration (environment variables)
+
+| Variable | Default | Description |
+|---|---|---|
+| `WATCH_DIR` | `/music` | Folder to watch recursively (mount your library here). |
+| `MP3_BITRATE` | `320k` | Passed to ffmpeg's `-b:a`. |
+| `DELETE_ORIGINAL` | `true` | Delete the source `.flac` after a successful conversion. |
+| `OVERWRITE_EXISTING` | `false` | Overwrite an existing same-named `.mp3` instead of skipping. |
+| `STABILITY_SECONDS` | `5` | Seconds a file's size must stay unchanged before it's considered fully written. |
+| `STABILITY_POLL_INTERVAL` | `1` | Polling interval (seconds) while waiting for stability. |
+| `STABILITY_TIMEOUT` | `3600` | Give up waiting for stability after this many seconds. |
+| `MAX_WORKERS` | `2` | Number of concurrent ffmpeg conversions. |
+| `SCAN_ON_START` | `true` | Scan `WATCH_DIR` for pre-existing `.flac` files on startup. |
+| `ORGANIZE_BY_ALBUM` | `true` | Move files into a sibling folder named after their `ALBUM` tag if not already organized that way. |
+| `REQUIRE_APPROVAL` | `true` | Queue proposed work for review/approval in the web UI instead of processing automatically. |
+| `WEB_ENABLED` | `true` | Enable the web UI. |
+| `WEB_PORT` | `8080` | Port the web UI listens on inside the container (map it with `ports:` in compose). |
+| `PUID` / `PGID` | `1000` / `1000` | Run as this uid/gid so created/deleted files match your host user's permissions. |
+| `LOG_LEVEL` | `INFO` | Python logging level. |
+
+## Web UI
+
+With `REQUIRE_APPROVAL=true` (default), new/pre-existing FLACs show up under
+"Pending review" with an editable destination folder and filename. Approve
+queues the move + conversion; Skip leaves the file untouched. Failed tasks
+appear under "Needs attention" with the same editable fields so you can fix
+a path and retry.
+
+The built-in server has no authentication, so only expose it on a trusted
+LAN or behind your own reverse proxy/auth layer.
+
+## Notes
+
+- Set `PUID`/`PGID` to match the user that owns your media library so the
+  container can read/write/delete files and the resulting MP3s keep sane
+  ownership.
+- If you use Lidarr/Beets/etc. to track exact file paths, trigger a library
+  rescan after conversion (e.g. a scheduled rescan task) so it picks up the
+  renamed `.mp3` in place of the `.flac`.
+- Conversion preserves metadata tags and a single embedded cover image (if
+  present) via ffmpeg's stream mapping.
+
+## Running without Docker
+
+```sh
+pip install -r requirements.txt
+# ffmpeg must be installed and on PATH
+WATCH_DIR=/path/to/music python -m app.main
+```

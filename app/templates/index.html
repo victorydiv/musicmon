@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="10">
+<title>musicmon</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; background:#111; color:#eee; }
+  h1 { margin-bottom: 0.2rem; display:flex; align-items:center; gap:.6rem; }
+  h1 img { width:44px; height:44px; }
+  h1 .mon { color:#FED100; }
+  h2 { margin-top: 2rem; border-bottom: 1px solid #444; padding-bottom: .25rem; }
+  .muted { color:#888; font-size:.85em; }
+  .empty { color:#888; font-style: italic; }
+  details.album { background:#161616; border:1px solid #333; border-radius:6px;
+                  margin:.6rem 0; padding:.3rem .9rem .8rem; }
+  details.album > summary { cursor:pointer; padding:.6rem 0; font-weight:600; list-style:none; }
+  details.album > summary::-webkit-details-marker { display:none; }
+  details.album > summary::before { content:"▸ "; color:#888; }
+  details.album[open] > summary::before { content:"▾ "; }
+  .album-actions { margin:.3rem 0 .6rem; }
+  .task { display:flex; gap:1rem; align-items:flex-end; background:#1b1b1b; border:1px solid #333;
+          border-radius:6px; padding:.75rem 1rem; margin:.5rem 0; flex-wrap: wrap; }
+  .task-main { flex: 1 1 260px; min-width:220px; word-break: break-all; }
+  .task-main .source { font-size:.9em; }
+  label { display:block; font-size:.75em; color:#aaa; margin-bottom:.2rem; flex: 1 1 220px; min-width:200px; }
+  input[type=text] { width: 100%; box-sizing: border-box; background:#222; color:#eee;
+                      border:1px solid #444; border-radius:4px; padding:.4rem; font-size:.9em; }
+  .actions { display:flex; gap:.4rem; align-items:flex-end; }
+  button { padding: .5rem 1rem; border:none; border-radius:4px; cursor:pointer; font-size:.9em; }
+  .approve { background:#2e7d32; color:white; }
+  .skip { background:#555; color:white; }
+  .status-error { color:#ff6b6b; font-size:.85em; margin-top:.3rem; }
+  .task-plain { padding:.4rem 0; border-bottom:1px solid #222; font-size:.9em; }
+  .queue-badge { display:inline-block; background:#223; border:1px solid #3a4a6b; color:#9fc1ff;
+                 border-radius:999px; padding:.3rem .9rem; font-size:.85em; margin-top:.4rem; }
+</style>
+</head>
+<body>
+<h1><img src="{{ url_for('static', filename='logo.svg') }}" alt="">music<span class="mon">mon</span></h1>
+<p class="muted">Watching: {{ watch_dir }} &middot; refreshes every 10s</p>
+<span class="queue-badge">Queue: {{ queued|length }} waiting &middot; {{ processing|length }} converting</span>
+
+{% macro task_card(t, approve_label="Approve") %}
+  <div class="task">
+    <div class="task-main">
+      <div class="source">{{ t.source }}</div>
+      {% if t.error %}<div class="status-error">⚠ {{ t.error }}</div>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('approve', task_id=t.id) }}" class="task">
+      <label>Destination folder<input type="text" name="dest_dir" value="{{ t.dest_dir }}"></label>
+      <label>Filename<input type="text" name="filename" value="{{ t.filename }}"></label>
+      <div class="actions">
+        <button class="approve" type="submit">{{ approve_label }}</button>
+        <button class="skip" type="submit" formaction="{{ url_for('skip', task_id=t.id) }}" formnovalidate>Skip</button>
+      </div>
+    </form>
+  </div>
+{% endmacro %}
+
+{% macro album_group(albums, approve_label) %}
+  {% for album in albums %}
+    <details class="album">
+      <summary>{{ album.album_name }} ({{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }})</summary>
+      <form method="post" action="{{ url_for('approve_album') }}" class="album-actions">
+        <input type="hidden" name="dest_dir" value="{{ album.dest_dir }}">
+        <button class="approve" type="submit">Approve all {{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }}</button>
+      </form>
+      {% for t in album.tasks %}{{ task_card(t, approve_label) }}{% endfor %}
+    </details>
+  {% else %}
+    <p class="empty">Nothing here.</p>
+  {% endfor %}
+{% endmacro %}
+
+<h2>Pending review ({{ pending_albums|map(attribute="tasks")|map("length")|sum }})</h2>
+{{ album_group(pending_albums, "Approve") }}
+
+<h2>Needs attention ({{ error_albums|map(attribute="tasks")|map("length")|sum }})</h2>
+{{ album_group(error_albums, "Retry") }}
+
+<h2>Queued ({{ queued|length }})</h2>
+{% for t in queued %}
+  <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
+{% else %}
+  <p class="empty">Nothing waiting for a worker.</p>
+{% endfor %}
+
+<h2>Processing ({{ processing|length }})</h2>
+{% for t in processing %}
+  <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
+{% else %}
+  <p class="empty">Idle.</p>
+{% endfor %}
+
+<h2>Recently completed</h2>
+{% for t in done[-20:]|reverse %}
+  <div class="task-plain">{{ t.source }} &rarr; {{ t.dest_dir }}/{{ t.output_name }}</div>
+{% else %}
+  <p class="empty">Nothing yet.</p>
+{% endfor %}
+
+<h2>Skipped ({{ skipped|length }})</h2>
+{% for t in skipped %}
+  <div class="task-plain">{{ t.source }}</div>
+{% else %}
+  <p class="empty">None.</p>
+{% endfor %}
+
+</body>
+</html>

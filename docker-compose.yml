@@ -1,0 +1,24 @@
+services:
+  musicmon:
+    build: .
+    container_name: musicmon
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - WATCH_DIR=/music
+      - MP3_BITRATE=320k
+      - DELETE_ORIGINAL=true
+      - OVERWRITE_EXISTING=false
+      - STABILITY_SECONDS=5
+      - MAX_WORKERS=2
+      - SCAN_ON_START=true
+      - ORGANIZE_BY_ALBUM=true
+      - REQUIRE_APPROVAL=true
+      - WEB_ENABLED=true
+      - LOG_LEVEL=INFO
+    ports:
+      # Change the left (host) side to whatever port you want to use, e.g. "9091:8080".
+      - "8080:8080"
+    volumes:
+      - /path/to/your/music:/music
+    restart: unless-stopped

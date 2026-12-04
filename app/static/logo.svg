@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="musicmon logo">
+  <title>musicmon</title>
+  <defs>
+    <clipPath id="badge"><rect width="128" height="128" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#badge)">
+    <!-- Jamaican flag: black hoist/fly, green top/bottom, gold saltire -->
+    <rect width="128" height="128" fill="#000"/>
+    <path d="M0 0H128L64 64Z M0 128H128L64 64Z" fill="#009B3A"/>
+    <path d="M0 0L128 128M128 0L0 128" stroke="#FED100" stroke-width="20"/>
+  </g>
+  <!-- speaker -->
+  <circle cx="64" cy="64" r="42" fill="#000" stroke="#FED100" stroke-width="5"/>
+  <circle cx="64" cy="64" r="33" fill="none" stroke="#009B3A" stroke-width="3"/>
+  <circle cx="64" cy="64" r="26" fill="#111" stroke="#2a2a2a" stroke-width="2"/>
+  <!-- beamed eighth notes -->
+  <g fill="#FED100">
+    <ellipse cx="53" cy="75" rx="7" ry="5.2" transform="rotate(-22 53 75)"/>
+    <ellipse cx="74" cy="71" rx="7" ry="5.2" transform="rotate(-22 74 71)"/>
+    <rect x="57.2" y="49" width="3.4" height="25"/>
+    <rect x="78.2" y="45" width="3.4" height="25"/>
+    <path d="M57.2 49L81.6 45V52L57.2 56Z"/>
+  </g>
+</svg>
