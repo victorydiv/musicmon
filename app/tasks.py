@@ -24,6 +24,10 @@ class Task:
     status: str = PENDING
     error: Optional[str] = None
     created_at: float = field(default_factory=time.time)
+    # Embedded album art: True/False once checked, None while unknown.
+    has_art: Optional[bool] = None
+    # Source file mtime the has_art result was computed for.
+    art_mtime: Optional[float] = None
 
     @property
     def output_name(self) -> str:

@@ -64,24 +64,36 @@ _FOLDER_COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
 _IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
 
-def extract_cover_thumbnail(path: Path, size: int = 160) -> bytes | None:
-    """Return a small JPEG thumbnail of the album art for `path`, or None.
+def has_embedded_art(path: Path) -> bool | None:
+    """True if the file carries embedded album art (which the MP3 will keep).
 
-    Tries the art embedded in the file first (what ends up in the MP3), then
-    falls back to a cover image sitting in the same folder.
+    Returns None if the file couldn't be probed.
     """
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v",
+                "-show_entries", "stream=index", "-of", "csv=p=0", str(path),
+            ],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return bool(result.stdout.strip())
+
+
+def extract_cover_thumbnail(path: Path, size: int = 160) -> bytes | None:
+    """Return a small JPEG thumbnail of the art embedded in `path`, or None."""
     if not path.exists():
         return None
-    data = _ffmpeg_thumbnail(["-i", str(path), "-map", "0:v:0"], size)
-    if data:
-        return data
-    folder_image = _find_folder_cover(path.parent)
-    if folder_image:
-        return _ffmpeg_thumbnail(["-i", str(folder_image)], size)
-    return None
+    return _ffmpeg_thumbnail(["-i", str(path), "-map", "0:v:0"], size)
 
 
-def _find_folder_cover(folder: Path) -> Path | None:
+def find_folder_cover(folder: Path) -> Path | None:
+    """A cover image sitting in `folder` (cover.jpg, folder.jpg, ...), if any."""
     try:
         images = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMAGE_EXTS]
     except OSError:

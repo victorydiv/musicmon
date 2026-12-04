@@ -17,24 +17,90 @@ _executor: Optional[ThreadPoolExecutor] = None
 _cover_cache: dict[str, tuple[float, Optional[bytes]]] = {}
 _cover_lock = threading.Lock()
 
+# Background embedded-art checks, so page loads never wait on ffprobe.
+_art_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="art-check")
+_art_inflight: set[str] = set()
+_art_lock = threading.Lock()
+
 
 def init(executor: ThreadPoolExecutor) -> None:
     global _executor
     _executor = executor
 
 
-def _group_by_album(task_list):
+def _check_art(task_id: str, mtime: float) -> None:
+    try:
+        task = tasks.store.get(task_id)
+        if task:
+            has_art = converter.has_embedded_art(Path(task.source))
+            tasks.store.update(task_id, has_art=has_art, art_mtime=mtime)
+    except Exception:
+        log.exception("Album art check failed for task %s", task_id)
+    finally:
+        with _art_lock:
+            _art_inflight.discard(task_id)
+
+
+def _refresh_art(task_list) -> None:
+    """Queue an art check for any task whose file changed since it was last checked."""
+    for t in task_list:
+        try:
+            mtime = Path(t.source).stat().st_mtime
+        except OSError:
+            continue
+        if t.art_mtime == mtime:
+            continue
+        with _art_lock:
+            if t.id in _art_inflight:
+                continue
+            _art_inflight.add(t.id)
+        _art_executor.submit(_check_art, t.id, mtime)
+
+
+def _art_summary(group_tasks) -> dict:
+    total = len(group_tasks)
+    with_art = sum(1 for t in group_tasks if t.has_art)
+    unknown = sum(1 for t in group_tasks if t.has_art is None)
+    if unknown:
+        state = "checking"
+    elif with_art == total:
+        state = "ok"
+    elif with_art == 0:
+        state = "none"
+    else:
+        state = "partial"
+    return {
+        "state": state,
+        "with_art": with_art,
+        "missing": total - with_art - unknown,
+        "total": total,
+        # Cache-buster so the thumbnail reloads after tags are fixed.
+        "version": int(max((t.art_mtime or 0) for t in group_tasks)),
+    }
+
+
+def _group_by_album(task_list, with_art: bool = False):
     groups: dict[str, list] = {}
     for t in task_list:
         groups.setdefault(t.dest_dir, []).append(t)
-    albums = [
-        {
+    albums = []
+    for dest_dir, group_tasks in groups.items():
+        album = {
             "dest_dir": dest_dir,
             "album_name": Path(dest_dir).name or dest_dir,
             "tasks": sorted(group_tasks, key=lambda t: t.filename.lower()),
         }
-        for dest_dir, group_tasks in groups.items()
-    ]
+        if with_art:
+            album["art"] = _art_summary(group_tasks)
+            if album["art"]["state"] in ("none", "partial"):
+                # Hint for fixing tags: an image you could embed. Tracks may
+                # still be sitting in their original (pre-move) folders.
+                for folder in {Path(t.source).parent for t in group_tasks}:
+                    found = converter.find_folder_cover(folder)
+                    if found:
+                        album["folder_cover"] = found.name
+                        break
+        albums.append(album)
     return sorted(albums, key=lambda a: a["album_name"].lower())
 
 
@@ -45,9 +111,10 @@ def index():
     }
     for task in tasks.store.all():
         by_status.setdefault(task.status, []).append(task)
+    _refresh_art(by_status["pending"])
     return render_template(
         "index.html",
-        pending_albums=_group_by_album(by_status["pending"]),
+        pending_albums=_group_by_album(by_status["pending"], with_art=True),
         error_albums=_group_by_album(by_status["error"]),
         queued=by_status["approved"],
         processing=by_status["processing"],
@@ -74,15 +141,11 @@ def _cover_for(source: str) -> Optional[bytes]:
 
 @app.route("/albums/cover")
 def album_cover():
-    """Thumbnail for the album a pending task belongs to.
-
-    Tries each track in the album until one has art, so a single untagged
-    track doesn't hide the cover.
-    """
+    """Thumbnail of the art embedded in the album's tracks (first one that has it)."""
     dest_dir = request.args.get("dest_dir", "")
     candidates = [
         t for t in tasks.store.all()
-        if t.dest_dir == dest_dir and t.status in (tasks.PENDING, tasks.ERROR)
+        if t.dest_dir == dest_dir and t.status in (tasks.PENDING, tasks.ERROR) and t.has_art
     ]
     for t in sorted(candidates, key=lambda t: t.filename.lower())[:5]:
         data = _cover_for(t.source)

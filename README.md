@@ -22,8 +22,13 @@ converted down to a more space-efficient format automatically.
   a web UI, where you can edit the folder/filename and approve, retry, or
   skip it. Set `REQUIRE_APPROVAL=false` to fall back to fully-automatic
   processing (organize + convert immediately, no UI interaction needed).
-- Pending albums in the web UI show their cover art (embedded art first,
-  then a cover/folder image in the album folder), or a red X if none is found.
+- Pending albums in the web UI show whether every track has embedded album
+  art (which carries over into the MP3): a thumbnail when all tracks have it,
+  a red "!" plus "missing on X of Y" when only some do, and a red X when none
+  do. Tracks without art are flagged individually, and a loose cover image in
+  the folder is mentioned so you know you can embed it. Checks run in the
+  background and re-run whenever a file changes, so the warning clears once
+  you fix the tags.
 - Converts with `ffmpeg` (`libmp3lame`, 320kbps by default), preserving tags
   and embedded cover art, writes to a `.part` file, then atomically renames
   it to `<name>.mp3` next to the original.
