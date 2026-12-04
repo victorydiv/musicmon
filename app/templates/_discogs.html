@@ -1,0 +1,48 @@
+{# Shared pieces for the Discogs pages. #}
+
+{% macro album_context(album_name, file_count) %}
+<div class="panel">
+  <div class="muted">Tagging album</div>
+  <div style="font-size:1.15em;font-weight:600">{{ album_name }}</div>
+  <div class="muted">{{ file_count }} file{{ "s" if file_count != 1 }} in musicmon</div>
+</div>
+{% endmacro %}
+
+{% macro candidate_table(items, dest_dir, back, show_versions=true) %}
+<table class="grid">
+  <thead><tr>
+    <th></th><th>Release</th><th>Year</th><th>Country</th><th>Format</th><th>Label</th><th>Cat#</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for c in items %}
+    {% set release_url = url_for('discogs_release', release_id=c.id, dest_dir=dest_dir, back=back) %}
+    <tr>
+      <td>{% if c.thumb %}<img class="thumb" src="{{ c.thumb }}" alt="" loading="lazy">{% else %}<span class="thumb"></span>{% endif %}</td>
+      <td><a href="{{ release_url }}">{{ c.title }}</a>
+          <div class="dim" style="font-size:.8em">release {{ c.id }}</div></td>
+      <td>{{ c.year }}</td>
+      <td>{{ c.country }}</td>
+      <td>{{ c.format }}</td>
+      <td>{{ c.label }}</td>
+      <td>{{ c.catno }}</td>
+      <td style="white-space:nowrap">
+        <a class="btn primary small" href="{{ release_url }}">Use this release</a>
+        {% if show_versions and c.master_id %}
+        <a class="btn small" href="{{ url_for('discogs_master', master_id=c.master_id, dest_dir=dest_dir, back=back) }}">All versions</a>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro pager(page, endpoint, args) %}
+{% if page.pages > 1 %}
+<div class="pager">
+  {% if page.page > 1 %}<a class="btn small" href="{{ url_for(endpoint, **dict(args, page=page.page - 1)) }}">&larr; Previous</a>{% endif %}
+  <span>Page {{ page.page }} of {{ page.pages }} &middot; {{ page.total }} results</span>
+  {% if page.page < page.pages %}<a class="btn small" href="{{ url_for(endpoint, **dict(args, page=page.page + 1)) }}">Next &rarr;</a>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}

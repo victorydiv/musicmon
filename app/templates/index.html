@@ -1,71 +1,5 @@
-<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>musicmon</title>
-<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
-<style>
-  body { font-family: system-ui, sans-serif; margin: 2rem; background:#111; color:#eee; }
-  h1 { margin-bottom: 0.2rem; display:flex; align-items:center; gap:.6rem; }
-  h1 img { width:44px; height:44px; }
-  h1 .mon { color:#FED100; }
-  details.section { margin-top: 1.4rem; }
-  details.section > summary { cursor:pointer; list-style:none; font-size:1.3em; font-weight:700;
-                              border-bottom:1px solid #444; padding:.25rem 0; user-select:none; }
-  details.section > summary::-webkit-details-marker { display:none; }
-  details.section > summary::before { content:"▸"; display:inline-block; width:1.1em; color:#888;
-                                      transition: transform .15s; }
-  details.section[open] > summary::before { transform: rotate(90deg); }
-  details.section > summary .count { display:inline-block; min-width:1.6em; text-align:center;
-                                     font-size:.6em; vertical-align:middle; margin-left:.4rem;
-                                     background:#2a2a2a; color:#ccc; border-radius:999px; padding:.15rem .55rem; }
-  details.section > summary .count.hot { background:#FED100; color:#000; }
-  .section-body { padding-top:.4rem; }
-  .muted { color:#888; font-size:.85em; }
-  .empty { color:#888; font-style: italic; }
-  details.album { background:#161616; border:1px solid #333; border-radius:6px;
-                  margin:.6rem 0; padding:.3rem .9rem .8rem; }
-  details.album > summary { cursor:pointer; padding:.6rem 0; font-weight:600; list-style:none; }
-  details.album > summary::-webkit-details-marker { display:none; }
-  details.album > summary::before { content:"▸ "; color:#888; }
-  details.album[open] > summary::before { content:"▾ "; }
-  details.album > summary.with-cover { display:flex; align-items:center; gap:.75rem; }
-  .cover { width:56px; height:56px; box-sizing:border-box; flex:none; border-radius:4px; object-fit:cover;
-           background:#222; border:1px solid #333; }
-  .cover-wrap { position:relative; flex:none; line-height:0; }
-  .cover.missing, .cover.checking { display:flex; align-items:center; justify-content:center;
-                   font-size:30px; font-weight:700; line-height:1; }
-  .cover.missing { border:2px solid #e53935; color:#e53935; background:#2a1414; }
-  .cover.checking { color:#666; font-size:20px; }
-  .cover-wrap.partial .cover { border:2px solid #e53935; }
-  .cover-wrap.partial::after { content:"!"; position:absolute; right:-6px; top:-6px; width:18px; height:18px;
-                   border-radius:50%; background:#e53935; color:#fff; font-size:13px; font-weight:700;
-                   line-height:18px; text-align:center; }
-  .album-title { display:flex; flex-direction:column; gap:.15rem; }
-  .art-note { font-size:.8em; font-weight:400; color:#ff8a80; }
-  .art-note.ok { color:#81c784; }
-  .art-note.checking { color:#888; }
-  .art-warn { color:#ff8a80; font-size:.8em; margin-top:.3rem; }
-  .album-actions { margin:.3rem 0 .6rem; }
-  .task { display:flex; gap:1rem; align-items:flex-end; background:#1b1b1b; border:1px solid #333;
-          border-radius:6px; padding:.75rem 1rem; margin:.5rem 0; flex-wrap: wrap; }
-  .task-main { flex: 1 1 260px; min-width:220px; word-break: break-all; }
-  .task-main .source { font-size:.9em; }
-  label { display:block; font-size:.75em; color:#aaa; margin-bottom:.2rem; flex: 1 1 220px; min-width:200px; }
-  input[type=text] { width: 100%; box-sizing: border-box; background:#222; color:#eee;
-                      border:1px solid #444; border-radius:4px; padding:.4rem; font-size:.9em; }
-  .actions { display:flex; gap:.4rem; align-items:flex-end; }
-  button { padding: .5rem 1rem; border:none; border-radius:4px; cursor:pointer; font-size:.9em; }
-  .approve { background:#2e7d32; color:white; }
-  .skip { background:#555; color:white; }
-  .status-error { color:#ff6b6b; font-size:.85em; margin-top:.3rem; }
-  .task-plain { padding:.4rem 0; border-bottom:1px solid #222; font-size:.9em; }
-  .queue-badge { display:inline-block; background:#223; border:1px solid #3a4a6b; color:#9fc1ff;
-                 border-radius:999px; padding:.3rem .9rem; font-size:.85em; margin-top:.4rem; }
-</style>
-</head>
-<body>
-<h1><img src="{{ url_for('static', filename='logo.svg') }}" alt=""><span>music<span class="mon">mon</span></span></h1>
+{% extends "base.html" %}
+{% block content %}
 <p class="muted">Watching: {{ watch_dir }} &middot; <span id="live-status">live updates every 10s</span></p>
 <span class="queue-badge" id="queue-badge">Queue: {{ queued|length }} waiting &middot; {{ processing|length }} converting</span>
 
@@ -131,6 +65,9 @@
       <form method="post" action="{{ url_for('approve_album') }}" class="album-actions">
         <input type="hidden" name="dest_dir" value="{{ album.dest_dir }}">
         <button class="approve" type="submit">Approve all {{ track_label }}</button>
+        {%- if covers and discogs_enabled %}
+        <a class="btn discogs" href="{{ url_for('discogs_search', dest_dir=album.dest_dir) }}">Look up on Discogs</a>
+        {%- endif %}
       </form>
       {% for t in album.tasks %}{{ task_card(t, approve_label, show_art=covers) }}{% endfor %}
     </details>
@@ -189,6 +126,14 @@
 
   // ---- remember which sections / albums are expanded ----
   const openSet = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]"));
+  // ?open=<key> (e.g. after tagging from Discogs) expands that album once.
+  const params = new URLSearchParams(location.search);
+  if (params.get("open")) {
+    openSet.add("sec:pending");
+    openSet.add(params.get("open"));
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...openSet]));
+    history.replaceState(null, "", location.pathname);
+  }
   const applyOpen = root => root.querySelectorAll("details[data-key]")
     .forEach(d => { d.open = openSet.has(d.dataset.key); });
   document.addEventListener("toggle", e => {
@@ -252,6 +197,4 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 })();
 </script>
-
-</body>
-</html>
+{% endblock %}

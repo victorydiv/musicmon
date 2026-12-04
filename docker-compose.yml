@@ -18,6 +18,9 @@ services:
       - REQUIRE_APPROVAL=true
       - WEB_ENABLED=true
       - LOG_LEVEL=INFO
+      # Discogs personal access token for "Look up on Discogs" tagging
+      # (Discogs > Settings > Developers > Generate new token). Leave empty to hide it.
+      - DISCOGS_TOKEN=
     ports:
       # Change the left (host) side to whatever port you want to use, e.g. "9091:8080".
       - "8080:8080"

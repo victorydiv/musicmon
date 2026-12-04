@@ -59,6 +59,31 @@ converted down to a more space-efficient format automatically.
    docker compose logs -f
    ```
 
+## Tagging from Discogs
+
+Pending albums have a **Look up on Discogs** button (shown once
+`DISCOGS_TOKEN` is set), similar to Mp3tag's Discogs tag source:
+
+1. **Get a token:** on Discogs go to Settings → Developers → *Generate new
+   token*, and put it in `DISCOGS_TOKEN` in `docker-compose.yml`.
+2. **Pick the release:** the search is pre-filled from the album's current
+   tags. Every matching release is listed with year, country, format, label
+   and catalogue number. **All versions** lists every pressing of an album,
+   and you can also paste a Discogs release URL or ID. Nothing is chosen
+   automatically.
+3. **Match tracks:** each file is matched to a Discogs track by title and
+   length, so files with wrong track numbers still land on the right track.
+   You can re-match by title, length, current track number or filename order,
+   or fix individual rows with the dropdown or the ▲/▼ buttons. Length
+   mismatches, two files assigned to the same track, and track-count
+   differences are flagged.
+4. **Write the tags:** writes title, artist, album, album artist, track/disc
+   number and totals, year, genre (Discogs genres), label and catalogue number
+   into the FLACs. The Discogs cover is embedded only in files that have no
+   art. The proposed folder and filename (`01 - Title.flac`) are updated, and
+   nothing is moved or converted until you approve. The MP3s inherit all of
+   it.
+
 ## Configuration (environment variables)
 
 | Variable | Default | Description |
@@ -78,6 +103,7 @@ converted down to a more space-efficient format automatically.
 | `WEB_PORT` | `8080` | Port the web UI listens on inside the container (map it with `ports:` in compose). |
 | `PUID` / `PGID` | `1000` / `1000` | Run as this uid/gid so created/deleted files match your host user's permissions. |
 | `LOG_LEVEL` | `INFO` | Python logging level. |
+| `DISCOGS_TOKEN` | _(empty)_ | Discogs personal access token; enables "Look up on Discogs" for pending albums. |
 
 ## Web UI
 

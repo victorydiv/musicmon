@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_discogs.html" as d with context %}
+{% block title %}Versions · musicmon{% endblock %}
+{% block content %}
+<div class="crumbs">
+  {% if search_back %}<a href="{{ search_back }}">&larr; Back to search results</a> &middot; {% endif %}
+  <a href="{{ url_for('index') }}">musicmon</a>
+</div>
+{{ d.album_context(album_name, file_count) }}
+
+<h2>All versions{% if master_title %} of &ldquo;{{ master_title }}&rdquo;{% endif %}</h2>
+<form method="get" class="form-row" style="margin-bottom:1rem">
+  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  {% if search_back %}<input type="hidden" name="back" value="{{ search_back }}">{% endif %}
+  <label style="flex:0 0 auto">Format
+    <select name="format" onchange="this.form.submit()">
+      {% for value, label in formats.items() %}<option value="{{ value }}"{% if value == fmt %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+</form>
+
+{% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+{% if results is not none %}
+  {% if results.items %}
+    <p class="muted">Your files: <b>{{ file_count }}</b> tracks.</p>
+    {{ d.candidate_table(results.items, dest_dir, back, show_versions=false) }}
+    {{ d.pager(results, 'discogs_master', {'master_id': master_id, 'dest_dir': dest_dir, 'format': fmt, 'back': search_back}) }}
+  {% else %}
+    <p class="empty">No versions found{% if fmt %} in that format{% endif %}.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

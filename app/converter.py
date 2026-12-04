@@ -127,9 +127,25 @@ def _ffmpeg_thumbnail(input_args: list[str], size: int) -> bytes | None:
     return result.stdout
 
 
-def sanitize_folder_name(name: str) -> str:
+def sanitize_name(name: str, fallback: str) -> str:
+    """Make `name` safe as a single file/folder name component."""
     cleaned = _INVALID_FOLDER_CHARS.sub("_", name).strip().rstrip(".")
-    return cleaned or "Unknown Album"
+    return cleaned or fallback
+
+
+def sanitize_folder_name(name: str) -> str:
+    return sanitize_name(name, "Unknown Album")
+
+
+def proposed_dest_dir(path: Path, album: str | None) -> Path:
+    """Folder a file should end up in: a sibling folder named after its album,
+    unless it already sits in one (or album organizing is off)."""
+    if not config.ORGANIZE_BY_ALBUM or not album:
+        return path.parent
+    target_name = sanitize_folder_name(album)
+    if path.parent.name.strip().lower() == target_name.strip().lower():
+        return path.parent
+    return path.parent / target_name
 
 
 def ensure_album_folder(src: Path) -> Path:

@@ -50,3 +50,7 @@ WEB_HOST = os.environ.get("WEB_HOST", "0.0.0.0")
 WEB_PORT = int(os.environ.get("WEB_PORT", "8080"))
 
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+
+# Personal access token for Discogs lookups (Discogs > Settings > Developers).
+# The "Look up on Discogs" button is hidden when this is empty.
+DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "").strip()

@@ -6,7 +6,7 @@ from typing import Optional
 
 from flask import Flask, Response, abort, redirect, render_template, request, url_for
 
-from app import config, converter, tasks
+from app import config, converter, discogs, tagger, tasks
 
 log = logging.getLogger("musicmon.web")
 
@@ -121,6 +121,7 @@ def index():
         done=by_status["done"],
         skipped=by_status["skipped"],
         watch_dir=config.WATCH_DIR,
+        discogs_enabled=discogs.enabled(),
     )
 
 
@@ -182,6 +183,214 @@ def approve_album():
             if _executor:
                 _executor.submit(_run_task, task.id)
     return redirect(url_for("index"))
+
+
+# --------------------------------------------------------------------------- Discogs
+
+_EDITABLE = (tasks.PENDING, tasks.ERROR)
+
+
+def _album_tasks(dest_dir: str) -> list:
+    return sorted(
+        (t for t in tasks.store.all() if t.dest_dir == dest_dir and t.status in _EDITABLE),
+        key=lambda t: t.filename.lower(),
+    )
+
+
+def _safe_back(url: Optional[str]) -> Optional[str]:
+    """Only allow 'back' links that stay within the Discogs pages."""
+    return url if url and url.startswith("/albums/discogs") else None
+
+
+def _message(title: str, body: str, back: Optional[str] = None, status: int = 200):
+    return render_template("message.html", title=title, body=body,
+                           back=back or url_for("index")), status
+
+
+def _require_discogs():
+    if not discogs.enabled():
+        abort(404)
+
+
+@app.route("/albums/discogs")
+def discogs_search():
+    _require_discogs()
+    dest_dir = request.args.get("dest_dir", "")
+    album_tasks = _album_tasks(dest_dir)
+    if not album_tasks:
+        return redirect(url_for("index"))
+
+    ref = request.args.get("ref", "").strip()
+    if ref:
+        release_id = discogs.parse_release_ref(ref)
+        if release_id:
+            return redirect(url_for("discogs_release", release_id=release_id, dest_dir=dest_dir))
+
+    files = [tagger.read_tags(t.source, t.id) for t in album_tasks]
+    first = files[0]
+    artist = request.args.get("artist", first.album_artist or first.artist)
+    album = request.args.get("album", first.album or Path(dest_dir).name)
+    query = request.args.get("q", "").strip()
+    fmt = request.args.get("format", "")
+    page = request.args.get("page", 1, type=int)
+
+    results, error = None, None
+    if ref:
+        error = "That doesn't look like a Discogs release URL or ID."
+    elif query or artist or album:
+        try:
+            results = discogs.search(artist=artist, album=album, query=query, fmt=fmt, page=page)
+        except discogs.DiscogsError as exc:
+            error = str(exc)
+
+    return render_template(
+        "discogs_search.html",
+        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, files=files,
+        artist=artist, album=album, query=query, fmt=fmt, formats=discogs.FORMATS,
+        results=results, error=error, back=request.full_path,
+    )
+
+
+@app.route("/albums/discogs/master/<int:master_id>")
+def discogs_master(master_id):
+    _require_discogs()
+    dest_dir = request.args.get("dest_dir", "")
+    album_tasks = _album_tasks(dest_dir)
+    if not album_tasks:
+        return redirect(url_for("index"))
+    fmt = request.args.get("format", "")
+    page = request.args.get("page", 1, type=int)
+    back = _safe_back(request.args.get("back"))
+    master_title, results, error = "", None, None
+    try:
+        master_title, results = discogs.master_versions(master_id, fmt=fmt, page=page)
+    except discogs.DiscogsError as exc:
+        error = str(exc)
+    return render_template(
+        "discogs_versions.html",
+        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, file_count=len(album_tasks),
+        master_id=master_id, master_title=master_title, fmt=fmt, formats=discogs.FORMATS,
+        results=results, error=error, search_back=back, back=request.full_path,
+    )
+
+
+@app.route("/albums/discogs/release/<int:release_id>")
+def discogs_release(release_id):
+    _require_discogs()
+    dest_dir = request.args.get("dest_dir", "")
+    album_tasks = _album_tasks(dest_dir)
+    if not album_tasks:
+        return redirect(url_for("index"))
+    back = _safe_back(request.args.get("back"))
+    try:
+        info = discogs.get_release(release_id)
+    except discogs.DiscogsError as exc:
+        return _message("Discogs lookup failed", str(exc), back)
+
+    files = [tagger.read_tags(t.source, t.id) for t in album_tasks]
+    matches = tagger.all_matches(files, info.tracks)
+    data = {
+        "tracks": [
+            {"index": t.index, "position": t.position, "disc": t.disc, "number": t.number,
+             "title": t.title, "artist": t.artist, "duration": t.duration,
+             "durationText": t.duration_text}
+            for t in info.tracks
+        ],
+        "files": [
+            {"id": f.task_id, "filename": f.filename, "title": f.title, "track": f.track,
+             "disc": f.disc, "duration": f.duration,
+             "durationText": discogs.format_duration(f.duration)}
+            for f in files
+        ],
+        "matches": matches,
+        "discTotal": info.disc_total,
+    }
+    return render_template(
+        "discogs_preview.html",
+        info=info, files=files, data=data, strategies=tagger.STRATEGIES,
+        missing_art=sum(1 for f in files if not f.has_picture),
+        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, back=back,
+    )
+
+
+@app.route("/albums/discogs/release/<int:release_id>/apply", methods=["POST"])
+def discogs_apply(release_id):
+    _require_discogs()
+    dest_dir = request.form.get("dest_dir", "")
+    preview_url = url_for("discogs_release", release_id=release_id, dest_dir=dest_dir,
+                          back=_safe_back(request.form.get("back")))
+
+    busy = [t for t in tasks.store.all()
+            if t.dest_dir == dest_dir and t.status in (tasks.APPROVED, tasks.PROCESSING)]
+    if busy:
+        return _message("Album is being converted",
+                        "Some tracks in this album are already approved or converting, so their "
+                        "tags can't be changed now.", url_for("index"), 409)
+    album_tasks = {t.id: t for t in _album_tasks(dest_dir)}
+    if not album_tasks:
+        return redirect(url_for("index"))
+
+    try:
+        info = discogs.get_release(release_id)
+    except discogs.DiscogsError as exc:
+        return _message("Discogs lookup failed", str(exc), preview_url)
+
+    mapping: dict[str, int] = {}
+    for task_id in album_tasks:
+        raw = request.form.get(f"map_{task_id}", "")
+        if raw == "":
+            continue
+        try:
+            idx = int(raw)
+        except ValueError:
+            return _message("Invalid track assignment", f"Bad value {raw!r}.", preview_url, 400)
+        if not 0 <= idx < len(info.tracks):
+            return _message("Invalid track assignment", "Track index out of range.", preview_url, 400)
+        mapping[task_id] = idx
+    if len(set(mapping.values())) != len(mapping):
+        return _message("Duplicate track assignment",
+                        "Two files were assigned to the same Discogs track.", preview_url, 400)
+    if not mapping:
+        return _message("Nothing to write", "No files were assigned to a Discogs track.", preview_url, 400)
+
+    album = {
+        "album": request.form.get("album", info.title).strip(),
+        "album_artist": request.form.get("album_artist", info.album_artist).strip(),
+        "year": request.form.get("year", info.year).strip(),
+        "genre": request.form.get("genre", info.genre).strip(),
+        "label": request.form.get("label", info.label).strip(),
+        "catno": request.form.get("catno", info.catno).strip(),
+        "release_id": info.release_id,
+    }
+
+    files = {tid: tagger.read_tags(album_tasks[tid].source, tid) for tid in mapping}
+    cover = None
+    if info.cover_url and any(not f.has_picture for f in files.values()):
+        cover = discogs.fetch_image(info.cover_url)
+
+    failures, open_key = [], None
+    for task_id, idx in mapping.items():
+        task = album_tasks[task_id]
+        track = info.tracks[idx]
+        try:
+            tagger.write_tags(task.source, album, track, info.tracks_on_disc(track.disc),
+                              info.disc_total, cover)
+        except Exception as exc:
+            log.exception("Writing tags failed for %s", task.source)
+            failures.append(f"{Path(task.source).name}: {exc}")
+            continue
+        src = Path(task.source)
+        new_dest = str(converter.proposed_dest_dir(src, album["album"]))
+        tasks.store.update(task_id, dest_dir=new_dest,
+                           filename=tagger.filename_for(track, info.disc_total, src.suffix))
+        open_key = open_key or f"pending:{new_dest}"
+        log.info("Tagged from Discogs release %s: %s -> %s", release_id, src, track.title)
+
+    if failures:
+        return _message("Some files couldn't be tagged",
+                        "The other files were updated.\n\n" + "\n".join(failures),
+                        url_for("index"), 500)
+    return redirect(url_for("index", open=open_key))
 
 
 def _run_task(task_id: str) -> None:

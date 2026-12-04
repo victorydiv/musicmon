@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_discogs.html" as d with context %}
+{% block title %}Discogs search · musicmon{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="{{ url_for('index') }}">&larr; Back to musicmon</a></div>
+{{ d.album_context(album_name, files|length) }}
+
+<form method="get" class="panel">
+  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  <div class="form-row">
+    <label>Artist<input type="text" name="artist" value="{{ artist }}"></label>
+    <label>Album<input type="text" name="album" value="{{ album }}"></label>
+    <label>Or free text<input type="text" name="q" value="{{ query }}" placeholder="e.g. barcode, catalog #, anything"></label>
+    <label style="flex:0 0 auto">Format
+      <select name="format">
+        {% for value, label in formats.items() %}<option value="{{ value }}"{% if value == fmt %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn primary" type="submit">Search</button>
+  </div>
+</form>
+
+<form method="get" class="panel">
+  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  <div class="form-row">
+    <label>Already know the release? Paste a Discogs release URL or ID
+      <input type="text" name="ref" placeholder="https://www.discogs.com/release/1234567-... or 1234567"></label>
+    <button class="btn" type="submit">Open release</button>
+  </div>
+</form>
+
+{% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+
+{% if results is not none %}
+  <h2>Choose a release</h2>
+  {% if results.items %}
+    <p class="muted">Pick the release that matches your copy. Use <b>All versions</b> to see every pressing of an album.
+       Your files: <b>{{ files|length }}</b> tracks.</p>
+    {{ d.candidate_table(results.items, dest_dir, back) }}
+    {{ d.pager(results, 'discogs_search', {'dest_dir': dest_dir, 'artist': artist, 'album': album, 'q': query, 'format': fmt}) }}
+  {% else %}
+    <p class="empty">No releases found. Try fewer words, a different spelling, or the free-text box.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

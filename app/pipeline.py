@@ -13,13 +13,8 @@ def propose_task(path: Path) -> None:
     if not converter.wait_until_stable(path):
         return
 
-    dest_dir = path.parent
-    if config.ORGANIZE_BY_ALBUM:
-        album = converter.read_album_tag(path)
-        if album:
-            target_name = converter.sanitize_folder_name(album)
-            if path.parent.name.strip().lower() != target_name.strip().lower():
-                dest_dir = path.parent / target_name
+    album = converter.read_album_tag(path) if config.ORGANIZE_BY_ALBUM else None
+    dest_dir = converter.proposed_dest_dir(path, album)
 
     tasks.store.add(source=str(path), dest_dir=str(dest_dir), filename=path.name)
     log.info("Queued for review: %s -> %s/%s", path, dest_dir, path.name)
