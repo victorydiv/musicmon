@@ -60,6 +60,61 @@ def read_album_tag(path: Path) -> str | None:
     return value or None
 
 
+_FOLDER_COVER_NAMES = ("cover", "folder", "front", "album", "albumart")
+_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def extract_cover_thumbnail(path: Path, size: int = 160) -> bytes | None:
+    """Return a small JPEG thumbnail of the album art for `path`, or None.
+
+    Tries the art embedded in the file first (what ends up in the MP3), then
+    falls back to a cover image sitting in the same folder.
+    """
+    if not path.exists():
+        return None
+    data = _ffmpeg_thumbnail(["-i", str(path), "-map", "0:v:0"], size)
+    if data:
+        return data
+    folder_image = _find_folder_cover(path.parent)
+    if folder_image:
+        return _ffmpeg_thumbnail(["-i", str(folder_image)], size)
+    return None
+
+
+def _find_folder_cover(folder: Path) -> Path | None:
+    try:
+        images = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMAGE_EXTS]
+    except OSError:
+        return None
+    if not images:
+        return None
+    by_stem = {p.stem.lower(): p for p in images}
+    for name in _FOLDER_COVER_NAMES:
+        if name in by_stem:
+            return by_stem[name]
+    return sorted(images)[0]
+
+
+def _ffmpeg_thumbnail(input_args: list[str], size: int) -> bytes | None:
+    cmd = [
+        "ffmpeg", "-nostdin", "-v", "error", *input_args,
+        "-frames:v", "1",
+        "-vf", f"scale={size}:{size}:force_original_aspect_ratio=increase,crop={size}:{size}",
+        "-c:v", "mjpeg", "-q:v", "4",
+        "-f", "image2pipe", "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0 or not result.stdout:
+        return None
+    return result.stdout
+
+
 def sanitize_folder_name(name: str) -> str:
     cleaned = _INVALID_FOLDER_CHARS.sub("_", name).strip().rstrip(".")
     return cleaned or "Unknown Album"

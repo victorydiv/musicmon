@@ -1,9 +1,10 @@
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, url_for
 
 from app import config, converter, tasks
 
@@ -11,6 +12,10 @@ log = logging.getLogger("musicmon.web")
 
 app = Flask(__name__)
 _executor: Optional[ThreadPoolExecutor] = None
+
+# source path -> (mtime, jpeg bytes or None). Lost on restart, which is fine.
+_cover_cache: dict[str, tuple[float, Optional[bytes]]] = {}
+_cover_lock = threading.Lock()
 
 
 def init(executor: ThreadPoolExecutor) -> None:
@@ -50,6 +55,41 @@ def index():
         skipped=by_status["skipped"],
         watch_dir=config.WATCH_DIR,
     )
+
+
+def _cover_for(source: str) -> Optional[bytes]:
+    try:
+        mtime = Path(source).stat().st_mtime
+    except OSError:
+        return None
+    with _cover_lock:
+        cached = _cover_cache.get(source)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    data = converter.extract_cover_thumbnail(Path(source))
+    with _cover_lock:
+        _cover_cache[source] = (mtime, data)
+    return data
+
+
+@app.route("/albums/cover")
+def album_cover():
+    """Thumbnail for the album a pending task belongs to.
+
+    Tries each track in the album until one has art, so a single untagged
+    track doesn't hide the cover.
+    """
+    dest_dir = request.args.get("dest_dir", "")
+    candidates = [
+        t for t in tasks.store.all()
+        if t.dest_dir == dest_dir and t.status in (tasks.PENDING, tasks.ERROR)
+    ]
+    for t in sorted(candidates, key=lambda t: t.filename.lower())[:5]:
+        data = _cover_for(t.source)
+        if data:
+            return Response(data, mimetype="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=300"})
+    abort(404)
 
 
 @app.route("/tasks/<task_id>/approve", methods=["POST"])

@@ -22,6 +22,8 @@ converted down to a more space-efficient format automatically.
   a web UI, where you can edit the folder/filename and approve, retry, or
   skip it. Set `REQUIRE_APPROVAL=false` to fall back to fully-automatic
   processing (organize + convert immediately, no UI interaction needed).
+- Pending albums in the web UI show their cover art (embedded art first,
+  then a cover/folder image in the album folder), or a red X if none is found.
 - Converts with `ffmpeg` (`libmp3lame`, 320kbps by default), preserving tags
   and embedded cover art, writes to a `.part` file, then atomically renames
   it to `<name>.mp3` next to the original.

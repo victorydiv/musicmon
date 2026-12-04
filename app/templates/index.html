@@ -29,6 +29,12 @@
   details.album > summary::-webkit-details-marker { display:none; }
   details.album > summary::before { content:"▸ "; color:#888; }
   details.album[open] > summary::before { content:"▾ "; }
+  details.album > summary.with-cover { display:flex; align-items:center; gap:.75rem; }
+  .cover { width:56px; height:56px; box-sizing:border-box; flex:none; border-radius:4px; object-fit:cover;
+           background:#222; border:1px solid #333; }
+  .cover.missing { display:flex; align-items:center; justify-content:center; box-sizing:border-box;
+                   border:2px solid #e53935; color:#e53935; font-size:30px; font-weight:700;
+                   background:#2a1414; }
   .album-actions { margin:.3rem 0 .6rem; }
   .task { display:flex; gap:1rem; align-items:flex-end; background:#1b1b1b; border:1px solid #333;
           border-radius:6px; padding:.75rem 1rem; margin:.5rem 0; flex-wrap: wrap; }
@@ -76,10 +82,14 @@
 </details>
 {% endmacro %}
 
-{% macro album_group(albums, approve_label, prefix) %}
+{% macro album_group(albums, approve_label, prefix, covers=false) %}
   {% for album in albums %}
     <details class="album" data-key="{{ prefix }}:{{ album.dest_dir }}">
-      <summary>{{ album.album_name }} ({{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }})</summary>
+      <summary{% if covers %} class="with-cover"{% endif %}>
+        {%- if covers %}<img class="cover" loading="lazy" alt="" title="Album art"
+             src="{{ url_for('album_cover', dest_dir=album.dest_dir) }}"
+             onerror="this.outerHTML='<span class=&quot;cover missing&quot; title=&quot;No album art found&quot;>&#x2715;</span>'">{% endif -%}
+        {{ album.album_name }} ({{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }})</summary>
       <form method="post" action="{{ url_for('approve_album') }}" class="album-actions">
         <input type="hidden" name="dest_dir" value="{{ album.dest_dir }}">
         <button class="approve" type="submit">Approve all {{ album.tasks|length }} track{{ "s" if album.tasks|length != 1 else "" }}</button>
@@ -93,7 +103,7 @@
 
 {% set n_pending = pending_albums|map(attribute="tasks")|map("length")|sum %}
 {% call section("pending", "Pending review", n_pending, hot=true) %}
-{{ album_group(pending_albums, "Approve", "pending") }}
+{{ album_group(pending_albums, "Approve", "pending", covers=true) }}
 {% endcall %}
 
 {% set n_error = error_albums|map(attribute="tasks")|map("length")|sum %}
