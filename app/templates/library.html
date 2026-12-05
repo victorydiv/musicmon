@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Library · musicmon{% endblock %}
+{% block content %}
+<div class="status-bar">
+  {% if status.scanning %}
+    <span id="scan-status">Scanning library&hellip; {{ status.files }} files found, {{ status.read }} read</span>
+  {% else %}
+    <span>{{ status.indexed }} files indexed{% if status.finished %} &middot; last scan
+      <span class="ts" data-ts="{{ status.finished }}"></span>{% endif %}</span>
+  {% endif %}
+  <form method="post" action="{{ url_for('library_rescan') }}" style="display:inline">
+    <button class="btn small" type="submit"{% if status.scanning %} disabled{% endif %}>Rescan</button>
+  </form>
+  {% if status.error %}<span class="status-error">Scan error: {{ status.error }}</span>{% endif %}
+</div>
+
+<form method="get" class="panel" id="filter-form">
+  <div class="muted" style="margin-bottom:.4rem">Find files that are&hellip;</div>
+  <div class="filters">
+    {% for key, label in criteria.items() %}
+      <label class="chk"><input type="checkbox" name="c" value="{{ key }}"{% if key in selected %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </div>
+  <div class="form-row">
+    <div class="mode">
+      <span class="muted">Match</span>
+      <label><input type="radio" name="mode" value="any"{% if not match_all %} checked{% endif %}> any checked problem</label>
+      <label><input type="radio" name="mode" value="all"{% if match_all %} checked{% endif %}> all checked problems</label>
+    </div>
+    <label style="flex:1 1 240px">Folder, album or artist contains
+      <input type="text" name="text" value="{{ text }}" placeholder="optional"></label>
+    <button class="btn primary" type="submit">Search</button>
+  </div>
+</form>
+
+{% if done_folder %}
+<div class="done-box">Tagged {{ done_count or 0 }} file{{ "s" if done_count != 1 }} in <b>{{ done_folder }}</b>.
+  {% if results|selectattr("folder", "equalto", done_folder)|list %}It still has some of the problems you searched for (see below).
+  {% else %}It no longer matches this search.{% endif %}</div>
+{% endif %}
+
+{% if not selected %}
+  <p class="empty">Tick at least one problem to search for.</p>
+{% elif status.indexed == 0 and status.scanning %}
+  <p class="empty">Results will appear when the first scan finishes.</p>
+{% else %}
+  <p class="muted"><b>{{ total_albums }}</b> album{{ "s" if total_albums != 1 }} / <b>{{ total_files }}</b> file{{ "s" if total_files != 1 }} found.
+    {% if queued_count %}{{ queued_count }} file{{ "s" if queued_count != 1 }} still in the Queue tab {{ "are" if queued_count != 1 else "is" }} not included.{% endif %}</p>
+
+  {% for r in results %}
+    <details class="album" data-key="lib:{{ r.folder }}">
+      <summary class="with-cover">
+        <span class="cover-wrap">
+          {%- if r.has_art %}<img class="cover" loading="lazy" alt="" src="{{ url_for('library_cover', folder=r.folder) }}"
+               onerror="this.outerHTML='<span class=&quot;cover missing&quot;>&#x2715;</span>'">
+          {%- else %}<span class="cover missing" title="No embedded album art">&#x2715;</span>{% endif -%}
+        </span>
+        <span class="lib-summary">
+          <span>{% if r.artist %}{{ r.artist }} &ndash; {% endif %}{{ r.album or r.name }}</span>
+          <span class="art-note">{{ r.flagged|length }} of {{ r.total }} file{{ "s" if r.total != 1 }}:
+            {% for key, n in r.counts.items() %}<span class="issue">{{ criteria[key] }}{% if r.flagged|length > 1 %} &times;{{ n }}{% endif %}</span>{% endfor %}</span>
+          <span class="path">{{ r.folder }}</span>
+        </span>
+      </summary>
+      <div class="album-actions">
+        {% if discogs_enabled %}
+          <a class="btn discogs" href="{{ url_for('discogs_search', folder=r.folder) }}">Match with Discogs</a>
+        {% else %}
+          <span class="muted">Set DISCOGS_TOKEN to fix these from Discogs.</span>
+        {% endif %}
+      </div>
+      <table class="grid">
+        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Art</th><th>Problems</th></tr></thead>
+        <tbody>
+        {% for t, hits in r.flagged %}
+          <tr>
+            <td style="word-break:break-all">{{ t.filename }}</td>
+            <td class="{{ 'bad' if not t.title }}">{{ t.title or "—" }}</td>
+            <td class="{{ 'bad' if not t.artist }}">{{ t.artist or "—" }}</td>
+            <td class="{{ 'bad' if not t.album }}">{{ t.album or "—" }}</td>
+            <td class="{{ 'bad' if t.track is none }}">{{ t.track if t.track is not none else "—" }}</td>
+            <td class="{{ 'bad' if not t.year }}">{{ t.year or "—" }}</td>
+            <td class="{{ 'ok' if t.has_picture else 'bad' }}">{{ "✓" if t.has_picture else "✕" }}</td>
+            <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% endfor %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% else %}
+    <p class="empty">Nothing matches. Nice library!</p>
+  {% endfor %}
+
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn small" href="{{ url_for('library_page', page=page - 1, **filter_args) }}">&larr; Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn small" href="{{ url_for('library_page', page=page + 1, **filter_args) }}">Next &rarr;</a>{% endif %}
+  </div>
+  {% endif %}
+{% endif %}
+
+<script>
+(() => {
+  const OPEN_KEY = "musicmon-lib-open";
+  const openSet = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]"));
+  const params = new URLSearchParams(location.search);
+  if (params.get("done")) openSet.add("lib:" + params.get("done"));
+  document.querySelectorAll("details[data-key]").forEach(d => { d.open = openSet.has(d.dataset.key); });
+  document.addEventListener("toggle", e => {
+    const d = e.target;
+    if (!d.dataset || !d.dataset.key) return;
+    d.open ? openSet.add(d.dataset.key) : openSet.delete(d.dataset.key);
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...openSet]));
+  }, true);
+
+  document.querySelectorAll(".ts").forEach(el => {
+    el.textContent = new Date(parseFloat(el.dataset.ts) * 1000).toLocaleString();
+  });
+
+  // While a scan runs, show progress and reload once it finishes.
+  const scan = document.getElementById("scan-status");
+  if (scan) {
+    const poll = async () => {
+      try {
+        const s = await (await fetch("{{ url_for('library_status') }}", { cache: "no-store" })).json();
+        if (!s.scanning) { location.reload(); return; }
+        scan.textContent = `Scanning library… ${s.files} files found, ${s.read} read`;
+      } catch {}
+      setTimeout(poll, 2000);
+    };
+    setTimeout(poll, 2000);
+  }
+})();
+</script>
+{% endblock %}

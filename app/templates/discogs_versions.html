@@ -4,13 +4,13 @@
 {% block content %}
 <div class="crumbs">
   {% if search_back %}<a href="{{ search_back }}">&larr; Back to search results</a> &middot; {% endif %}
-  <a href="{{ url_for('index') }}">musicmon</a>
+  <a href="{{ aset.home }}">{{ "Library" if aset.kind == "library" else "Queue" }}</a>
 </div>
-{{ d.album_context(album_name, file_count) }}
+{{ d.album_context(aset, file_count) }}
 
 <h2>All versions{% if master_title %} of &ldquo;{{ master_title }}&rdquo;{% endif %}</h2>
 <form method="get" class="form-row" style="margin-bottom:1rem">
-  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  {{ d.hidden_set(aset) }}
   {% if search_back %}<input type="hidden" name="back" value="{{ search_back }}">{% endif %}
   <label style="flex:0 0 auto">Format
     <select name="format" onchange="this.form.submit()">
@@ -23,8 +23,8 @@
 {% if results is not none %}
   {% if results.items %}
     <p class="muted">Your files: <b>{{ file_count }}</b> tracks.</p>
-    {{ d.candidate_table(results.items, dest_dir, back, show_versions=false) }}
-    {{ d.pager(results, 'discogs_master', {'master_id': master_id, 'dest_dir': dest_dir, 'format': fmt, 'back': search_back}) }}
+    {{ d.candidate_table(results.items, aset, back, show_versions=false) }}
+    {{ d.pager(results, 'discogs_master', dict(aset.args, master_id=master_id, format=fmt, back=search_back)) }}
   {% else %}
     <p class="empty">No versions found{% if fmt %} in that format{% endif %}.</p>
   {% endif %}

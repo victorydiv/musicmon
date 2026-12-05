@@ -10,6 +10,13 @@
 </head>
 <body>
 <h1><a href="{{ url_for('index') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt=""><span>music<span class="mon">mon</span></span></a></h1>
+{%- if aset is defined and aset %}{% set _tab = aset.kind %}
+{%- elif request.endpoint and request.endpoint.startswith('library') %}{% set _tab = 'library' %}
+{%- else %}{% set _tab = 'queue' %}{% endif %}
+<nav class="tabs">
+  <a href="{{ url_for('index') }}" class="{{ 'active' if _tab == 'queue' }}">Queue</a>
+  <a href="{{ url_for('library_page') }}" class="{{ 'active' if _tab == 'library' }}">Library</a>
+</nav>
 {% block content %}{% endblock %}
 </body>
 </html>

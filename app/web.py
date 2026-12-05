@@ -1,12 +1,16 @@
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlencode
 
-from flask import Flask, Response, abort, redirect, render_template, request, url_for
+from flask import (Flask, Response, abort, jsonify, make_response, redirect, render_template,
+                   request, url_for)
 
-from app import config, converter, discogs, tagger, tasks
+from app import config, converter, discogs, library, state, tagger, tasks
 
 log = logging.getLogger("musicmon.web")
 
@@ -26,6 +30,7 @@ _art_lock = threading.Lock()
 def init(executor: ThreadPoolExecutor) -> None:
     global _executor
     _executor = executor
+    library.start_scan()
 
 
 def _check_art(task_id: str, mtime: float) -> None:
@@ -188,6 +193,7 @@ def approve_album():
 # --------------------------------------------------------------------------- Discogs
 
 _EDITABLE = (tasks.PENDING, tasks.ERROR)
+_ACTIVE = (tasks.PENDING, tasks.APPROVED, tasks.PROCESSING, tasks.ERROR)
 
 
 def _album_tasks(dest_dir: str) -> list:
@@ -195,6 +201,58 @@ def _album_tasks(dest_dir: str) -> list:
         (t for t in tasks.store.all() if t.dest_dir == dest_dir and t.status in _EDITABLE),
         key=lambda t: t.filename.lower(),
     )
+
+
+def _active_queue_paths() -> set:
+    return {os.path.normpath(t.source) for t in tasks.store.all() if t.status in _ACTIVE}
+
+
+def _inside_library(folder: str) -> bool:
+    root = os.path.realpath(config.WATCH_DIR)
+    try:
+        return os.path.commonpath([os.path.realpath(folder), root]) == root
+    except ValueError:  # different drives on Windows
+        return False
+
+
+def _library_home() -> str:
+    saved = request.cookies.get("lib_q", "")
+    return url_for("library_page") + (f"?{saved}" if saved else "")
+
+
+@dataclass
+class _AlbumSet:
+    """The files a Discogs lookup works on: a pending album in the queue, or a
+    folder in the library."""
+    kind: str        # "queue" | "library"
+    key: str         # dest_dir or folder
+    name: str
+    files: list      # tagger.FileTags; .task_id is the id used in forms
+    paths: dict      # id -> path
+    args: dict       # query args that identify this set in URLs/forms
+    home: str        # where "back" goes when leaving the Discogs pages
+
+
+def _album_set(params) -> Optional[_AlbumSet]:
+    folder = params.get("folder")
+    if folder is not None:
+        folder = os.path.normpath(folder)
+        if not _inside_library(folder):
+            return None
+        library.refresh_folder(folder)
+        files = library.folder_files(folder, _active_queue_paths())
+        if not files:
+            return None
+        return _AlbumSet("library", folder, Path(folder).name or folder, files,
+                         {f.task_id: f.path for f in files}, {"folder": folder}, _library_home())
+
+    dest_dir = params.get("dest_dir", "")
+    album_tasks = _album_tasks(dest_dir)
+    if not album_tasks:
+        return None
+    files = [tagger.read_tags(t.source, t.id) for t in album_tasks]
+    return _AlbumSet("queue", dest_dir, Path(dest_dir).name or dest_dir, files,
+                     {t.id: t.source for t in album_tasks}, {"dest_dir": dest_dir}, url_for("index"))
 
 
 def _safe_back(url: Optional[str]) -> Optional[str]:
@@ -212,24 +270,28 @@ def _require_discogs():
         abort(404)
 
 
+def _gone():
+    return _message("Album not found",
+                    "Those files are no longer available here (already converted, moved, or in the queue).",
+                    url_for("index"), 404)
+
+
 @app.route("/albums/discogs")
 def discogs_search():
     _require_discogs()
-    dest_dir = request.args.get("dest_dir", "")
-    album_tasks = _album_tasks(dest_dir)
-    if not album_tasks:
-        return redirect(url_for("index"))
+    aset = _album_set(request.args)
+    if not aset:
+        return _gone()
 
     ref = request.args.get("ref", "").strip()
     if ref:
         release_id = discogs.parse_release_ref(ref)
         if release_id:
-            return redirect(url_for("discogs_release", release_id=release_id, dest_dir=dest_dir))
+            return redirect(url_for("discogs_release", release_id=release_id, **aset.args))
 
-    files = [tagger.read_tags(t.source, t.id) for t in album_tasks]
-    first = files[0]
+    first = aset.files[0]
     artist = request.args.get("artist", first.album_artist or first.artist)
-    album = request.args.get("album", first.album or Path(dest_dir).name)
+    album = request.args.get("album", first.album or aset.name)
     query = request.args.get("q", "").strip()
     fmt = request.args.get("format", "")
     page = request.args.get("page", 1, type=int)
@@ -244,8 +306,7 @@ def discogs_search():
             error = str(exc)
 
     return render_template(
-        "discogs_search.html",
-        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, files=files,
+        "discogs_search.html", aset=aset, files=aset.files,
         artist=artist, album=album, query=query, fmt=fmt, formats=discogs.FORMATS,
         results=results, error=error, back=request.full_path,
     )
@@ -254,10 +315,9 @@ def discogs_search():
 @app.route("/albums/discogs/master/<int:master_id>")
 def discogs_master(master_id):
     _require_discogs()
-    dest_dir = request.args.get("dest_dir", "")
-    album_tasks = _album_tasks(dest_dir)
-    if not album_tasks:
-        return redirect(url_for("index"))
+    aset = _album_set(request.args)
+    if not aset:
+        return _gone()
     fmt = request.args.get("format", "")
     page = request.args.get("page", 1, type=int)
     back = _safe_back(request.args.get("back"))
@@ -267,8 +327,7 @@ def discogs_master(master_id):
     except discogs.DiscogsError as exc:
         error = str(exc)
     return render_template(
-        "discogs_versions.html",
-        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, file_count=len(album_tasks),
+        "discogs_versions.html", aset=aset, file_count=len(aset.files),
         master_id=master_id, master_title=master_title, fmt=fmt, formats=discogs.FORMATS,
         results=results, error=error, search_back=back, back=request.full_path,
     )
@@ -277,17 +336,16 @@ def discogs_master(master_id):
 @app.route("/albums/discogs/release/<int:release_id>")
 def discogs_release(release_id):
     _require_discogs()
-    dest_dir = request.args.get("dest_dir", "")
-    album_tasks = _album_tasks(dest_dir)
-    if not album_tasks:
-        return redirect(url_for("index"))
+    aset = _album_set(request.args)
+    if not aset:
+        return _gone()
     back = _safe_back(request.args.get("back"))
     try:
         info = discogs.get_release(release_id)
     except discogs.DiscogsError as exc:
-        return _message("Discogs lookup failed", str(exc), back)
+        return _message("Discogs lookup failed", str(exc), back or aset.home)
 
-    files = [tagger.read_tags(t.source, t.id) for t in album_tasks]
+    files = aset.files
     matches = tagger.all_matches(files, info.tracks)
     data = {
         "tracks": [
@@ -309,26 +367,62 @@ def discogs_release(release_id):
         "discogs_preview.html",
         info=info, files=files, data=data, strategies=tagger.STRATEGIES,
         missing_art=sum(1 for f in files if not f.has_picture),
-        dest_dir=dest_dir, album_name=Path(dest_dir).name or dest_dir, back=back,
+        aset=aset, back=back,
     )
+
+
+def _rename_files(renames: dict) -> list:
+    """Rename {old_path: new_path} within a folder, tolerating swaps between
+    the files being renamed. Returns a list of failure messages."""
+    failures = []
+    moving = {os.path.normcase(os.path.normpath(p)) for p in renames}
+    todo = {}
+    for old, new in renames.items():
+        if os.path.normcase(old) == os.path.normcase(new):
+            if old != new:  # case-only change
+                todo[old] = new
+            continue
+        if os.path.exists(new) and os.path.normcase(os.path.normpath(new)) not in moving:
+            failures.append(f"{Path(old).name}: {Path(new).name} already exists, not renamed")
+            continue
+        todo[old] = new
+    # Two phases so A->B and B->A don't collide.
+    staged = {}
+    for i, (old, new) in enumerate(todo.items()):
+        tmp = os.path.join(os.path.dirname(old), f".musicmon-rename-{os.getpid()}-{i}{Path(old).suffix}")
+        try:
+            os.rename(old, tmp)
+            staged[tmp] = (old, new)
+        except OSError as exc:
+            failures.append(f"{Path(old).name}: rename failed ({exc})")
+    for tmp, (old, new) in staged.items():
+        if new.lower().endswith(".flac"):
+            state.mark_ignored(new)  # don't let the watcher queue a renamed FLAC
+        try:
+            os.rename(tmp, new)
+        except OSError as exc:
+            os.rename(tmp, old)
+            failures.append(f"{Path(old).name}: rename failed ({exc})")
+    return failures
 
 
 @app.route("/albums/discogs/release/<int:release_id>/apply", methods=["POST"])
 def discogs_apply(release_id):
     _require_discogs()
-    dest_dir = request.form.get("dest_dir", "")
-    preview_url = url_for("discogs_release", release_id=release_id, dest_dir=dest_dir,
-                          back=_safe_back(request.form.get("back")))
+    aset_args = {k: request.form[k] for k in ("dest_dir", "folder") if k in request.form}
+    preview_url = url_for("discogs_release", release_id=release_id,
+                          back=_safe_back(request.form.get("back")), **aset_args)
 
-    busy = [t for t in tasks.store.all()
-            if t.dest_dir == dest_dir and t.status in (tasks.APPROVED, tasks.PROCESSING)]
-    if busy:
-        return _message("Album is being converted",
-                        "Some tracks in this album are already approved or converting, so their "
-                        "tags can't be changed now.", url_for("index"), 409)
-    album_tasks = {t.id: t for t in _album_tasks(dest_dir)}
-    if not album_tasks:
-        return redirect(url_for("index"))
+    if "dest_dir" in aset_args:
+        busy = [t for t in tasks.store.all()
+                if t.dest_dir == aset_args["dest_dir"] and t.status in (tasks.APPROVED, tasks.PROCESSING)]
+        if busy:
+            return _message("Album is being converted",
+                            "Some tracks in this album are already approved or converting, so their "
+                            "tags can't be changed now.", url_for("index"), 409)
+    aset = _album_set(request.form)
+    if not aset:
+        return _gone()
 
     try:
         info = discogs.get_release(release_id)
@@ -336,8 +430,8 @@ def discogs_apply(release_id):
         return _message("Discogs lookup failed", str(exc), preview_url)
 
     mapping: dict[str, int] = {}
-    for task_id in album_tasks:
-        raw = request.form.get(f"map_{task_id}", "")
+    for file_id in aset.paths:
+        raw = request.form.get(f"map_{file_id}", "")
         if raw == "":
             continue
         try:
@@ -346,7 +440,7 @@ def discogs_apply(release_id):
             return _message("Invalid track assignment", f"Bad value {raw!r}.", preview_url, 400)
         if not 0 <= idx < len(info.tracks):
             return _message("Invalid track assignment", "Track index out of range.", preview_url, 400)
-        mapping[task_id] = idx
+        mapping[file_id] = idx
     if len(set(mapping.values())) != len(mapping):
         return _message("Duplicate track assignment",
                         "Two files were assigned to the same Discogs track.", preview_url, 400)
@@ -363,34 +457,111 @@ def discogs_apply(release_id):
         "release_id": info.release_id,
     }
 
-    files = {tid: tagger.read_tags(album_tasks[tid].source, tid) for tid in mapping}
+    by_id = {f.task_id: f for f in aset.files}
     cover = None
-    if info.cover_url and any(not f.has_picture for f in files.values()):
+    if info.cover_url and any(not by_id[fid].has_picture for fid in mapping):
         cover = discogs.fetch_image(info.cover_url)
 
-    failures, open_key = [], None
-    for task_id, idx in mapping.items():
-        task = album_tasks[task_id]
+    failures, written, open_key, renames = [], 0, None, {}
+    for file_id, idx in mapping.items():
+        path = aset.paths[file_id]
         track = info.tracks[idx]
         try:
-            tagger.write_tags(task.source, album, track, info.tracks_on_disc(track.disc),
+            tagger.write_tags(path, album, track, info.tracks_on_disc(track.disc),
                               info.disc_total, cover)
         except Exception as exc:
-            log.exception("Writing tags failed for %s", task.source)
-            failures.append(f"{Path(task.source).name}: {exc}")
+            log.exception("Writing tags failed for %s", path)
+            failures.append(f"{Path(path).name}: {exc}")
             continue
-        src = Path(task.source)
-        new_dest = str(converter.proposed_dest_dir(src, album["album"]))
-        tasks.store.update(task_id, dest_dir=new_dest,
-                           filename=tagger.filename_for(track, info.disc_total, src.suffix))
-        open_key = open_key or f"pending:{new_dest}"
+        written += 1
+        src = Path(path)
+        new_name = tagger.filename_for(track, info.disc_total, src.suffix)
         log.info("Tagged from Discogs release %s: %s -> %s", release_id, src, track.title)
+        if aset.kind == "queue":
+            new_dest = str(converter.proposed_dest_dir(src, album["album"]))
+            tasks.store.update(file_id, dest_dir=new_dest, filename=new_name)
+            open_key = open_key or f"pending:{new_dest}"
+        elif request.form.get("rename"):
+            renames[str(src)] = str(src.with_name(new_name))
+
+    if renames:
+        failures += _rename_files(renames)
+    if aset.kind == "library":
+        library.refresh_folder(aset.key)
 
     if failures:
-        return _message("Some files couldn't be tagged",
-                        "The other files were updated.\n\n" + "\n".join(failures),
-                        url_for("index"), 500)
-    return redirect(url_for("index", open=open_key))
+        return _message("Some files couldn't be updated",
+                        f"{written} file(s) were tagged.\n\n" + "\n".join(failures), aset.home, 500)
+    if aset.kind == "queue":
+        return redirect(url_for("index", open=open_key))
+    sep = "&" if "?" in aset.home else "?"
+    return redirect(aset.home + sep + urlencode({"done": aset.key, "n": written}))
+
+
+# --------------------------------------------------------------------------- Library tab
+
+def _parse_library_args(args) -> tuple:
+    criteria = {c for c in args.getlist("c") if c in library.CRITERIA}
+    match_all = args.get("mode") == "all"
+    text = args.get("text", "").strip()
+    return criteria, match_all, text
+
+
+@app.route("/library")
+def library_page():
+    submitted = "mode" in request.args
+    if not submitted and request.cookies.get("lib_q"):
+        return redirect(_library_home())  # the tab reopens your last search
+    criteria, match_all, text = _parse_library_args(request.args)
+    if not submitted:
+        criteria = set(library.CRITERIA)  # first visit: everything, "any"
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = 50
+
+    st = library.status()
+    exclude = _active_queue_paths()
+    results = library.query(criteria, match_all, text, exclude) if criteria else []
+    pages = max(1, (len(results) + per_page - 1) // per_page)
+    page = min(page, pages)
+    shown = results[(page - 1) * per_page: page * per_page]
+
+    done_folder = request.args.get("done")
+    filter_args = {"c": sorted(criteria), "mode": "all" if match_all else "any", "text": text}
+    resp = make_response(render_template(
+        "library.html",
+        criteria=library.CRITERIA, selected=criteria, match_all=match_all, text=text,
+        results=shown, total_albums=len(results),
+        total_files=sum(len(r.flagged) for r in results),
+        page=page, pages=pages, filter_args=filter_args, status=st,
+        queued_count=len(exclude), discogs_enabled=discogs.enabled(),
+        done_folder=done_folder, done_count=request.args.get("n", type=int),
+    ))
+    if submitted:
+        resp.set_cookie("lib_q", urlencode(filter_args, doseq=True), samesite="Lax")
+    return resp
+
+
+@app.route("/library/rescan", methods=["POST"])
+def library_rescan():
+    library.start_scan()
+    return redirect(request.referrer or url_for("library_page"))
+
+
+@app.route("/library/status")
+def library_status():
+    return jsonify(library.status())
+
+
+@app.route("/library/cover")
+def library_cover():
+    folder = os.path.normpath(request.args.get("folder", ""))
+    if not _inside_library(folder):
+        abort(404)
+    path = library.first_with_art(folder)
+    data = _cover_for(path) if path else None
+    if not data:
+        abort(404)
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
 def _run_task(task_id: str) -> None:
@@ -406,6 +577,10 @@ def _run_task(task_id: str) -> None:
         return
     if ok:
         tasks.store.update(task_id, status=tasks.DONE, error=None)
+        try:
+            library.refresh_folder(task.dest_dir)  # new MP3 shows up in the Library tab
+        except Exception:
+            log.exception("Library refresh failed for %s", task.dest_dir)
     else:
         tasks.store.update(task_id, status=tasks.ERROR, error="Failed, see container logs")
 

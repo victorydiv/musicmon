@@ -8,10 +8,15 @@ from pathlib import Path
 from typing import Optional
 
 from mutagen.flac import FLAC, Picture
+from mutagen.id3 import (APIC, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TPUB, TRCK, TXXX,
+                         ID3NoHeaderError)
+from mutagen.mp3 import MP3
 
 from app import converter
 
 log = logging.getLogger("musicmon.tagger")
+
+AUDIO_EXTS = (".flac", ".mp3")
 
 
 # --------------------------------------------------------------------------- reading
@@ -27,6 +32,7 @@ class FileTags:
     album_artist: str = ""
     track: Optional[int] = None
     disc: Optional[int] = None
+    year: str = ""
     duration: Optional[float] = None
     has_picture: bool = False
 
@@ -42,12 +48,21 @@ def _leading_int(text: str) -> Optional[int]:
 
 
 def read_tags(path: str, task_id: str = "") -> FileTags:
+    """Read the tags we care about from a FLAC or MP3. `task_id` is the caller's
+    id for the file (a queue task id, or a library file id)."""
     info = FileTags(task_id=task_id, path=path, filename=Path(path).name)
     try:
-        audio = FLAC(path)
+        if Path(path).suffix.lower() == ".mp3":
+            _read_mp3(path, info)
+        else:
+            _read_flac(path, info)
     except Exception as exc:  # unreadable/corrupt: still list the file
         log.warning("Couldn't read tags from %s: %s", path, exc)
-        return info
+    return info
+
+
+def _read_flac(path: str, info: FileTags) -> None:
+    audio = FLAC(path)
     tags = audio.tags
     info.title = _first(tags, "title")
     info.artist = _first(tags, "artist")
@@ -55,9 +70,37 @@ def read_tags(path: str, task_id: str = "") -> FileTags:
     info.album_artist = _first(tags, "albumartist") or _first(tags, "album artist")
     info.track = _leading_int(_first(tags, "tracknumber"))
     info.disc = _leading_int(_first(tags, "discnumber"))
+    info.year = (_first(tags, "date") or _first(tags, "year"))[:4]
     info.duration = audio.info.length if audio.info else None
     info.has_picture = bool(audio.pictures)
-    return info
+
+
+def _read_mp3(path: str, info: FileTags) -> None:
+    audio = MP3(path)
+    tags = audio.tags
+
+    def text(frame_id: str) -> str:
+        frame = tags.get(frame_id) if tags else None
+        return str(frame.text[0]).strip() if frame is not None and frame.text else ""
+
+    info.title = text("TIT2")
+    info.artist = text("TPE1")
+    info.album = text("TALB")
+    info.album_artist = text("TPE2")
+    info.track = _leading_int(text("TRCK"))
+    info.disc = _leading_int(text("TPOS"))
+    info.year = (text("TDRC") or text("TYER"))[:4]
+    info.duration = audio.info.length if audio.info else None
+    info.has_picture = bool(tags.getall("APIC")) if tags else False
+
+
+def filename_matches_title(filename: str, title: str) -> bool:
+    """True if the filename reads as the title, ignoring a leading track number,
+    an 'Artist - ' prefix, case and punctuation."""
+    if not title:
+        return True  # nothing to compare against; "missing title" covers it
+    stem, want = _norm(Path(filename).stem), _norm(title)
+    return bool(want) and (stem == want or stem.endswith(" " + want))
 
 
 # --------------------------------------------------------------------------- matching
@@ -177,8 +220,55 @@ def _image_mime(data: bytes) -> str:
 
 def write_tags(path: str, album: dict, track, track_total: int, disc_total: int,
                cover: Optional[bytes]) -> bool:
-    """Write album + track tags into a FLAC. Adds `cover` only if the file has
-    no picture yet. Returns True if a picture was embedded."""
+    """Write album + track tags into a FLAC or MP3. Adds `cover` only if the
+    file has no picture yet. Returns True if a picture was embedded."""
+    if Path(path).suffix.lower() == ".mp3":
+        return _write_mp3(path, album, track, track_total, disc_total, cover)
+    return _write_flac(path, album, track, track_total, disc_total, cover)
+
+
+def _write_mp3(path: str, album: dict, track, track_total: int, disc_total: int,
+               cover: Optional[bytes]) -> bool:
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+
+    def put(cls, value: str) -> None:
+        tags.delall(cls.__name__)
+        value = (value or "").strip()
+        if value:
+            tags.add(cls(encoding=3, text=value))
+
+    def put_txxx(desc: str, value: str) -> None:
+        tags.delall(f"TXXX:{desc}")
+        value = (value or "").strip()
+        if value:
+            tags.add(TXXX(encoding=3, desc=desc, text=value))
+
+    put(TIT2, track.title)
+    put(TPE1, track.artist or album.get("album_artist", ""))
+    put(TALB, album.get("album", ""))
+    put(TPE2, album.get("album_artist", ""))
+    put(TRCK, f"{track.number}/{track_total}")
+    put(TPOS, f"{track.disc}/{disc_total}")
+    put(TDRC, album.get("year", ""))
+    put(TCON, album.get("genre", ""))
+    put(TPUB, album.get("label", ""))
+    put_txxx("CATALOGNUMBER", album.get("catno", ""))
+    put_txxx("DISCOGS_RELEASE_ID", str(album.get("release_id", "")))
+
+    embedded = False
+    if cover and not tags.getall("APIC"):
+        tags.add(APIC(encoding=3, mime=_image_mime(cover), type=3, desc="Front Cover", data=cover))
+        embedded = True
+    # v2.3 to match what the converter writes (widest player support).
+    tags.save(path, v2_version=3)
+    return embedded
+
+
+def _write_flac(path: str, album: dict, track, track_total: int, disc_total: int,
+                cover: Optional[bytes]) -> bool:
     audio = FLAC(path)
     if audio.tags is None:
         audio.add_tags()

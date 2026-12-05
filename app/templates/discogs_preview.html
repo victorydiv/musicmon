@@ -22,13 +22,15 @@
   .w-red { color:#ff8a80; font-size:.85em; font-weight:600; }
   .apply-bar { display:flex; gap:1rem; align-items:center; margin:1.2rem 0 2rem; }
   #unassigned { color:#ffcf66; font-size:.9em; margin-top:.6rem; }
+  .rename-opt { display:flex; gap:.5rem; align-items:center; font-size:.95em; color:#ddd; margin-top:1rem; }
+  .rename-opt input { width:auto; }
 </style>
 {% endblock %}
 {% block content %}
 <div class="crumbs">
   {% if back %}<a href="{{ back }}">&larr; Back to results</a> &middot; {% endif %}
-  <a href="{{ url_for('discogs_search', dest_dir=dest_dir) }}">New search</a> &middot;
-  <a href="{{ url_for('index') }}">musicmon</a>
+  <a href="{{ url_for('discogs_search', **aset.args) }}">New search</a> &middot;
+  <a href="{{ aset.home }}">{{ "Library" if aset.kind == "library" else "Queue" }}</a>
 </div>
 
 <div class="panel release-head">
@@ -39,12 +41,12 @@
     <div>{{ info.label }}{% if info.catno %} &middot; {{ info.catno }}{% endif %}</div>
     <div class="muted">{{ info.tracks|length }} tracks on Discogs{% if info.disc_total > 1 %} across {{ info.disc_total }} discs{% endif %}
       &middot; <a href="https://www.discogs.com/release/{{ info.release_id }}" target="_blank" rel="noopener">View on Discogs</a></div>
-    <div class="muted">Tagging: <b>{{ album_name }}</b> ({{ files|length }} files)</div>
+    <div class="muted">Tagging: <b>{{ aset.name }}</b> ({{ files|length }} files{% if aset.kind == "library" %} in {{ aset.key }}{% endif %})</div>
   </div>
 </div>
 
 <form method="post" action="{{ url_for('discogs_apply', release_id=info.release_id) }}" id="apply-form">
-  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  {{ d.hidden_set(aset) }}
   {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
 
   <h2>Album</h2>
@@ -110,6 +112,10 @@
   </table>
   <div id="unassigned"></div>
 
+  {% if aset.kind == "library" %}
+  <label class="rename-opt"><input type="checkbox" name="rename" value="1" id="rename" checked>
+    Rename files to match the new tags (as shown under Result)</label>
+  {% endif %}
   <div class="apply-bar">
     <button class="btn primary" type="submit" id="apply-btn">Write tags to files</button>
     <span id="apply-status" class="muted"></span>
@@ -126,6 +132,7 @@
   const applyBtn = document.getElementById("apply-btn");
   const status = document.getElementById("apply-status");
   const unassigned = document.getElementById("unassigned");
+  const renameBox = document.getElementById("rename");  // library only
 
   const pad2 = n => String(n).padStart(2, "0");
   const sanitize = s => (s.replace(/[<>:"\/\\|?*\x00-\x1f]/g, "_").trim().replace(/\.+$/, "")) || "Track";
@@ -149,8 +156,9 @@
       assigned++;
       const t = tracks[+v];
       const num = D.discTotal > 1 ? `${t.disc}-${pad2(t.number)}` : pad2(t.number);
+      const renaming = !renameBox || renameBox.checked;
       let html = `<div class="new">${esc(num)} &middot; ${esc(t.title)}</div>` +
-                 `<div class="sub">${esc(filenameFor(t, extOf(f.filename)))}</div>`;
+                 `<div class="sub">${esc(renaming ? filenameFor(t, extOf(f.filename)) : f.filename + " (name kept)")}</div>`;
       if (f.duration && t.duration && Math.abs(f.duration - t.duration) > 5) {
         html += `<div class="w-amber">Length ${esc(f.durationText)} vs Discogs ${esc(t.durationText)}</div>`;
       }
@@ -184,6 +192,7 @@
     update();
   }));
 
+  if (renameBox) renameBox.addEventListener("change", update);
   rows.forEach(r => selectOf(r).addEventListener("change", () => {
     document.querySelectorAll("[data-strategy]").forEach(b => b.classList.remove("active"));
     update();

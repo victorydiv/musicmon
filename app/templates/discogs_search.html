@@ -2,11 +2,11 @@
 {% import "_discogs.html" as d with context %}
 {% block title %}Discogs search · musicmon{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="{{ url_for('index') }}">&larr; Back to musicmon</a></div>
-{{ d.album_context(album_name, files|length) }}
+<div class="crumbs"><a href="{{ aset.home }}">&larr; Back to {{ "Library" if aset.kind == "library" else "Queue" }}</a></div>
+{{ d.album_context(aset, files|length) }}
 
 <form method="get" class="panel">
-  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  {{ d.hidden_set(aset) }}
   <div class="form-row">
     <label>Artist<input type="text" name="artist" value="{{ artist }}"></label>
     <label>Album<input type="text" name="album" value="{{ album }}"></label>
@@ -21,7 +21,7 @@
 </form>
 
 <form method="get" class="panel">
-  <input type="hidden" name="dest_dir" value="{{ dest_dir }}">
+  {{ d.hidden_set(aset) }}
   <div class="form-row">
     <label>Already know the release? Paste a Discogs release URL or ID
       <input type="text" name="ref" placeholder="https://www.discogs.com/release/1234567-... or 1234567"></label>
@@ -36,8 +36,8 @@
   {% if results.items %}
     <p class="muted">Pick the release that matches your copy. Use <b>All versions</b> to see every pressing of an album.
        Your files: <b>{{ files|length }}</b> tracks.</p>
-    {{ d.candidate_table(results.items, dest_dir, back) }}
-    {{ d.pager(results, 'discogs_search', {'dest_dir': dest_dir, 'artist': artist, 'album': album, 'q': query, 'format': fmt}) }}
+    {{ d.candidate_table(results.items, aset, back) }}
+    {{ d.pager(results, 'discogs_search', dict(aset.args, artist=artist, album=album, q=query, format=fmt)) }}
   {% else %}
     <p class="empty">No releases found. Try fewer words, a different spelling, or the free-text box.</p>
   {% endif %}

@@ -59,6 +59,25 @@ converted down to a more space-efficient format automatically.
    docker compose logs -f
    ```
 
+## Library tab
+
+The **Library** tab finds files in your music folder that need tag work. You
+can check any of: missing album art, filename doesn't match title, and missing
+title, artist, album, track number or year. Then match **any** or **all**
+of them, optionally narrowed by folder, album or artist text.
+
+- **Grouped by album:** results are grouped by folder, with the art (or a
+  red ✕), how many files are flagged, and a count per problem. Expand an
+  album to see the flagged files and their current tags.
+- **Match with Discogs** uses the same release picker and track matching as
+  the Queue, and writes ID3 tags straight into the MP3s (or FLAC tags into
+  FLACs). It can also rename the files to `01 - Title.mp3`.
+- **Scanning:** the library is scanned in the background at startup. After
+  that only changed files are re-read, so **Rescan** is quick. Newly converted
+  files and files you tag here are picked up right away.
+- **Queue files are excluded:** files still in the Queue tab are left out of
+  the Library tab.
+
 ## Tagging from Discogs
 
 Pending albums have a **Look up on Discogs** button (shown once

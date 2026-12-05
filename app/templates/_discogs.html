@@ -1,21 +1,23 @@
 {# Shared pieces for the Discogs pages. #}
 
-{% macro album_context(album_name, file_count) %}
+{% macro album_context(aset, file_count) %}
 <div class="panel">
-  <div class="muted">Tagging album</div>
-  <div style="font-size:1.15em;font-weight:600">{{ album_name }}</div>
-  <div class="muted">{{ file_count }} file{{ "s" if file_count != 1 }} in musicmon</div>
+  <div class="muted">Tagging {{ "library folder" if aset.kind == "library" else "pending album" }}</div>
+  <div style="font-size:1.15em;font-weight:600">{{ aset.name }}</div>
+  <div class="muted">{{ file_count }} file{{ "s" if file_count != 1 }}{% if aset.kind == "library" %} &middot; {{ aset.key }}{% endif %}</div>
 </div>
 {% endmacro %}
 
-{% macro candidate_table(items, dest_dir, back, show_versions=true) %}
+{% macro hidden_set(aset) %}{% for k, v in aset.args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
+
+{% macro candidate_table(items, aset, back, show_versions=true) %}
 <table class="grid">
   <thead><tr>
     <th></th><th>Release</th><th>Year</th><th>Country</th><th>Format</th><th>Label</th><th>Cat#</th><th></th>
   </tr></thead>
   <tbody>
   {% for c in items %}
-    {% set release_url = url_for('discogs_release', release_id=c.id, dest_dir=dest_dir, back=back) %}
+    {% set release_url = url_for('discogs_release', release_id=c.id, back=back, **aset.args) %}
     <tr>
       <td>{% if c.thumb %}<img class="thumb" src="{{ c.thumb }}" alt="" loading="lazy">{% else %}<span class="thumb"></span>{% endif %}</td>
       <td><a href="{{ release_url }}">{{ c.title }}</a>
@@ -28,7 +30,7 @@
       <td style="white-space:nowrap">
         <a class="btn primary small" href="{{ release_url }}">Use this release</a>
         {% if show_versions and c.master_id %}
-        <a class="btn small" href="{{ url_for('discogs_master', master_id=c.master_id, dest_dir=dest_dir, back=back) }}">All versions</a>
+        <a class="btn small" href="{{ url_for('discogs_master', master_id=c.master_id, back=back, **aset.args) }}">All versions</a>
         {% endif %}
       </td>
     </tr>
