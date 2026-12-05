@@ -69,6 +69,11 @@ can check any of: missing album art, filename doesn't match title, and missing
 title, artist, album, track number or year. Then match **any** or **all**
 of them, optionally narrowed by folder, album or artist text.
 
+**Show albums** picks what's listed: albums *with* the checked problems,
+albums *without any* of them (all problems checked = albums that are
+completely clean), or all albums. Results are 50 albums per page, with
+First / Previous / page numbers / Next / Last buttons and a "go to page" box.
+
 - **Grouped by album:** results are grouped by folder, with the art (or a
   red ✕), how many files are flagged, and a count per problem. Expand an
   album to see the flagged files and their current tags.

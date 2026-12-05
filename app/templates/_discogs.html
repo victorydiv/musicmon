@@ -83,11 +83,6 @@
 {% endmacro %}
 
 {% macro pager(page, endpoint, args) %}
-{% if page.pages > 1 %}
-<div class="pager">
-  {% if page.page > 1 %}<a class="btn small" href="{{ url_for(endpoint, **dict(args, page=page.page - 1)) }}">&larr; Previous</a>{% endif %}
-  <span>Page {{ page.page }} of {{ page.pages }} &middot; {{ page.total }} results</span>
-  {% if page.page < page.pages %}<a class="btn small" href="{{ url_for(endpoint, **dict(args, page=page.page + 1)) }}">Next &rarr;</a>{% endif %}
-</div>
-{% endif %}
+{%- from "_pager.html" import pager as nav with context -%}
+{{ nav(page.page, page.pages, endpoint, args, summary=page.total ~ " results") }}
 {% endmacro %}

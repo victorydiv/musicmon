@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
 {% block title %}Library · musicmon{% endblock %}
 {% block content %}
 <div class="status-bar">
@@ -15,14 +16,20 @@
 </div>
 
 <form method="get" class="panel" id="filter-form">
-  <div class="muted" style="margin-bottom:.4rem">Find files that are&hellip;</div>
+  <div class="show-opts">
+    <span class="muted">Show albums</span>
+    {% for key, label in show_options.items() %}
+      <label><input type="radio" name="show" value="{{ key }}"{% if key == show %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </div>
+  <div class="muted" style="margin-bottom:.4rem">Problems&hellip;</div>
   <div class="filters">
     {% for key, label in criteria.items() %}
       <label class="chk"><input type="checkbox" name="c" value="{{ key }}"{% if key in selected %} checked{% endif %}> {{ label }}</label>
     {% endfor %}
   </div>
   <div class="form-row">
-    <div class="mode">
+    <div class="mode" id="match-mode">
       <span class="muted">Match</span>
       <label><input type="radio" name="mode" value="any"{% if not match_all %} checked{% endif %}> any checked problem</label>
       <label><input type="radio" name="mode" value="all"{% if match_all %} checked{% endif %}> all checked problems</label>
@@ -39,16 +46,18 @@
   {% else %}It no longer matches this search.{% endif %}</div>
 {% endif %}
 
-{% if not selected %}
+{% if not searchable %}
   <p class="empty">Tick at least one problem to search for.</p>
 {% elif status.indexed == 0 and status.scanning %}
   <p class="empty">Results will appear when the first scan finishes.</p>
 {% else %}
-  <p class="muted"><b>{{ total_albums }}</b> album{{ "s" if total_albums != 1 }} / <b>{{ total_files }}</b> file{{ "s" if total_files != 1 }} found.
+  <p class="muted"><b>{{ total_albums }}</b> album{{ "s" if total_albums != 1 }} found{% if show == "all" %}:
+    {{ total_albums - clean_albums }} with problems, {{ clean_albums }} without{% endif %}{% if show != "clean" %};
+    <b>{{ total_files }}</b> file{{ "s" if total_files != 1 }} with problems{% endif %}.
     {% if queued_count %}{{ queued_count }} file{{ "s" if queued_count != 1 }} still in the Queue tab {{ "are" if queued_count != 1 else "is" }} not included.{% endif %}</p>
 
   {% for r in results %}
-    <details class="album" data-key="lib:{{ r.folder }}">
+    <details class="album{{ ' clean' if r.clean }}" data-key="lib:{{ r.folder }}">
       <summary class="with-cover">
         <span class="cover-wrap">
           {%- if r.has_art %}<img class="cover" loading="lazy" alt="" src="{{ url_for('library_cover', folder=r.folder) }}"
@@ -57,14 +66,18 @@
         </span>
         <span class="lib-summary">
           <span>{% if r.artist %}{{ r.artist }} &ndash; {% endif %}{{ r.album or r.name }}</span>
+          {% if r.clean %}
+          <span class="art-note ok">&#10003; {{ r.total }} file{{ "s" if r.total != 1 }}, {{ "no problems" if selected|length == criteria|length else "none of the checked problems" }}</span>
+          {% else %}
           <span class="art-note">{{ r.flagged|length }} of {{ r.total }} file{{ "s" if r.total != 1 }}:
             {% for key, n in r.counts.items() %}<span class="issue">{{ criteria[key] }}{% if r.flagged|length > 1 %} &times;{{ n }}{% endif %}</span>{% endfor %}</span>
+          {% endif %}
           <span class="path">{{ r.folder }}</span>
         </span>
       </summary>
       <div class="album-actions">
         {% if discogs_enabled %}
-          <a class="btn discogs" href="{{ url_for('discogs_search', folder=r.folder) }}">Match with Discogs</a>
+          <a class="btn discogs" href="{{ url_for('discogs_search', folder=r.folder) }}">{{ "Re-tag from Discogs" if r.clean else "Match with Discogs" }}</a>
         {% else %}
           <span class="muted">Set DISCOGS_TOKEN to fix these from Discogs.</span>
         {% endif %}
@@ -72,7 +85,7 @@
       <table class="grid">
         <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Art</th><th>Problems</th></tr></thead>
         <tbody>
-        {% for t, hits in r.flagged %}
+        {% for t, hits in r.rows %}
           <tr>
             <td style="word-break:break-all">{{ t.filename }}</td>
             <td class="{{ 'bad' if not t.title }}">{{ t.title or "—" }}</td>
@@ -81,7 +94,7 @@
             <td class="{{ 'bad' if t.track is none }}">{{ t.track if t.track is not none else "—" }}</td>
             <td class="{{ 'bad' if not t.year }}">{{ t.year or "—" }}</td>
             <td class="{{ 'ok' if t.has_picture else 'bad' }}">{{ "✓" if t.has_picture else "✕" }}</td>
-            <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% endfor %}</td>
+            <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% else %}<span class="dim">&mdash;</span>{% endfor %}</td>
           </tr>
         {% endfor %}
         </tbody>
@@ -91,13 +104,7 @@
     <p class="empty">Nothing matches. Nice library!</p>
   {% endfor %}
 
-  {% if pages > 1 %}
-  <div class="pager">
-    {% if page > 1 %}<a class="btn small" href="{{ url_for('library_page', page=page - 1, **filter_args) }}">&larr; Previous</a>{% endif %}
-    <span>Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}<a class="btn small" href="{{ url_for('library_page', page=page + 1, **filter_args) }}">Next &rarr;</a>{% endif %}
-  </div>
-  {% endif %}
+  {{ pager(page, pages, 'library_page', filter_args, summary=total_albums ~ " albums") }}
 {% endif %}
 
 <script>
@@ -113,6 +120,15 @@
     d.open ? openSet.add(d.dataset.key) : openSet.delete(d.dataset.key);
     localStorage.setItem(OPEN_KEY, JSON.stringify([...openSet]));
   }, true);
+
+  // "Match any/all" only applies when looking for albums with problems.
+  const mode = document.getElementById("match-mode");
+  const syncMode = () => {
+    const show = document.querySelector("input[name=show]:checked");
+    mode.classList.toggle("disabled", !!show && show.value === "clean");
+  };
+  document.querySelectorAll("input[name=show]").forEach(r => r.addEventListener("change", syncMode));
+  syncMode();
 
   document.querySelectorAll(".ts").forEach(el => {
     el.textContent = new Date(parseFloat(el.dataset.ts) * 1000).toLocaleString();

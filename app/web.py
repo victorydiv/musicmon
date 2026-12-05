@@ -515,7 +515,8 @@ def _parse_library_args(args) -> tuple:
     criteria = {c for c in args.getlist("c") if c in library.CRITERIA}
     match_all = args.get("mode") == "all"
     text = args.get("text", "").strip()
-    return criteria, match_all, text
+    show = args.get("show") if args.get("show") in library.SHOW else "problems"
+    return criteria, match_all, text, show
 
 
 @app.route("/library")
@@ -523,7 +524,7 @@ def library_page():
     submitted = "mode" in request.args
     if not submitted and request.cookies.get("lib_q"):
         return redirect(_library_home())  # the tab reopens your last search
-    criteria, match_all, text = _parse_library_args(request.args)
+    criteria, match_all, text, show = _parse_library_args(request.args)
     if not submitted:
         criteria = set(library.CRITERIA)  # first visit: everything, "any"
     page = max(1, request.args.get("page", 1, type=int))
@@ -531,18 +532,21 @@ def library_page():
 
     st = library.status()
     exclude = _active_queue_paths()
-    results = library.query(criteria, match_all, text, exclude) if criteria else []
+    searchable = bool(criteria) or show != "problems"
+    results = library.query(criteria, match_all, text, exclude, show) if searchable else []
     pages = max(1, (len(results) + per_page - 1) // per_page)
     page = min(page, pages)
     shown = results[(page - 1) * per_page: page * per_page]
 
     done_folder = request.args.get("done")
-    filter_args = {"c": sorted(criteria), "mode": "all" if match_all else "any", "text": text}
+    filter_args = {"c": sorted(criteria), "mode": "all" if match_all else "any", "text": text, "show": show}
     resp = make_response(render_template(
         "library.html",
         criteria=library.CRITERIA, selected=criteria, match_all=match_all, text=text,
+        show=show, show_options=library.SHOW, searchable=searchable,
         results=shown, total_albums=len(results),
         total_files=sum(len(r.flagged) for r in results),
+        clean_albums=sum(1 for r in results if r.clean),
         page=page, pages=pages, filter_args=filter_args, status=st,
         queued_count=len(exclude), discogs_enabled=discogs.enabled(),
         done_folder=done_folder, done_count=request.args.get("n", type=int),

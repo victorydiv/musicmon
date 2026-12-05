@@ -1,0 +1,41 @@
+{# Page navigation: First / Previous / numbered pages / Next / Last, plus a
+   "go to page" box. `args` are the other query args to keep (values may be
+   lists). #}
+{% macro pager(page, pages, endpoint, args, summary="") %}
+{% if pages > 1 %}
+{% set ns = namespace(last=0) %}
+<nav class="pager" aria-label="Pages">
+  {% macro step(n, label, title) -%}
+    {%- if n >= 1 and n <= pages and n != page -%}
+      <a class="btn small" href="{{ url_for(endpoint, **dict(args, page=n)) }}" title="{{ title }}">{{ label|safe }}</a>
+    {%- else -%}
+      <span class="btn small disabled" title="{{ title }}">{{ label|safe }}</span>
+    {%- endif -%}
+  {%- endmacro %}
+  {{ step(1, "&laquo; First", "First page") }}
+  {{ step(page - 1, "&lsaquo; Previous", "Previous page") }}
+  <span class="pages">
+  {% for n in range(1, pages + 1) %}
+    {% if n == 1 or n == pages or (n - page)|abs <= 2 %}
+      {% if ns.last and n - ns.last > 1 %}<span class="gap">&hellip;</span>{% endif %}
+      {% if n == page %}<span class="btn small current" aria-current="page">{{ n }}</span>
+      {% else %}<a class="btn small" href="{{ url_for(endpoint, **dict(args, page=n)) }}">{{ n }}</a>{% endif %}
+      {% set ns.last = n %}
+    {% endif %}
+  {% endfor %}
+  </span>
+  {{ step(page + 1, "Next &rsaquo;", "Next page") }}
+  {{ step(pages, "Last &raquo;", "Last page") }}
+  {% set path_args = request.view_args or {} %}
+  <form method="get" action="{{ url_for(endpoint, **path_args) }}" class="jump">
+    {% for k, v in args.items() if k not in path_args and k != "page" %}
+      {% if v is string or v is number or v is none %}<input type="hidden" name="{{ k }}" value="{{ v if v is not none else '' }}">
+      {% else %}{% for item in v %}<input type="hidden" name="{{ k }}" value="{{ item }}">{% endfor %}{% endif %}
+    {% endfor %}
+    <label>Page <input type="number" name="page" min="1" max="{{ pages }}" value="{{ page }}"> of {{ pages }}</label>
+    <button class="btn small" type="submit">Go</button>
+  </form>
+  {% if summary %}<span class="summary">{{ summary }}</span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

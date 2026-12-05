@@ -200,6 +200,13 @@ def folder_files(folder: str, exclude: set) -> list:
     return sorted((e.tags for e in entries), key=lambda t: t.filename.lower())
 
 
+SHOW = {
+    "problems": "with these problems",
+    "clean": "without any of these problems",
+    "all": "all albums",
+}
+
+
 @dataclass
 class AlbumResult:
     folder: str
@@ -207,13 +214,27 @@ class AlbumResult:
     album: str
     artist: str
     total: int
-    flagged: list           # [(FileTags, issues)]
+    flagged: list           # [(FileTags, issues)] files with the checked problems
     counts: dict            # criterion -> number of flagged files with it
     has_art: bool           # any file in the folder has art (for the thumbnail)
+    files: list = field(default_factory=list)  # [(FileTags, issues)] every file, for clean albums
+
+    @property
+    def clean(self) -> bool:
+        return not self.flagged
+
+    @property
+    def rows(self) -> list:
+        """Files to list when the album is expanded."""
+        return self.flagged or self.files
 
 
-def query(criteria: set, match_all: bool, text: str, exclude: set) -> list:
-    """Albums (folders) with at least one file meeting the criteria."""
+def query(criteria: set, match_all: bool, text: str, exclude: set, show: str = "problems") -> list:
+    """Albums (folders) matching the search.
+
+    show="problems": folders with at least one file meeting the criteria (any
+    or all of them, per `match_all`). show="clean": folders where no file has
+    any of the checked problems. show="all": every folder."""
     text = (text or "").strip().lower()
     with _lock:
         entries = [(p, e) for p, e in _index.items() if p not in exclude]
@@ -233,9 +254,13 @@ def query(criteria: set, match_all: bool, text: str, exclude: set) -> list:
             hits = e.issues & criteria
             if criteria and ((match_all and hits == criteria) or (not match_all and hits)):
                 flagged.append((e.tags, hits))
-        if not flagged:
+        if show == "problems" and not flagged:
+            continue
+        if show == "clean" and any(e.issues & criteria for e in folder_entries):
             continue
         flagged.sort(key=lambda fi: fi[0].filename.lower())
+        files = sorted(((e.tags, e.issues & criteria) for e in folder_entries),
+                       key=lambda fi: fi[0].filename.lower())
         albums = Counter(e.tags.album for e in folder_entries if e.tags.album)
         artists = Counter((e.tags.album_artist or e.tags.artist) for e in folder_entries
                           if e.tags.album_artist or e.tags.artist)
@@ -249,6 +274,7 @@ def query(criteria: set, match_all: bool, text: str, exclude: set) -> list:
             flagged=flagged,
             counts={c: counts[c] for c in CRITERIA if counts.get(c)},
             has_art=any(e.tags.has_picture for e in folder_entries),
+            files=files,
         ))
     results.sort(key=lambda r: (r.artist.lower(), r.album.lower() or r.name.lower(), r.folder.lower()))
     return results

@@ -111,3 +111,19 @@ table.grid td.bad { color:#ff8a80; }
 table.candidates td.trk { white-space:nowrap; text-align:center; }
 table.candidates td.trk .ok { color:#81c784; }
 table.candidates tr.count-match td { background:#14261a; }
+
+/* ---- pager ---- */
+.pager { flex-wrap:wrap; gap:.4rem; }
+.pager .pages { display:flex; gap:.25rem; align-items:center; }
+.pager .btn.current { background:#FED100; color:#000; cursor:default; }
+.pager .btn.disabled { opacity:.35; cursor:default; pointer-events:none; }
+.pager .gap { color:#666; padding:0 .15rem; }
+.pager form.jump { display:flex; gap:.35rem; align-items:center; margin-left:.6rem; }
+.pager form.jump label { display:flex; gap:.35rem; align-items:center; flex:none; min-width:0; margin:0; font-size:1em; color:#aaa; }
+.pager form.jump input { width:4.5em; padding:.2rem .35rem; font-size:1em; }
+.pager .summary { margin-left:.4rem; }
+.show-opts { display:flex; flex-wrap:wrap; gap:.4rem 1rem; align-items:center; margin-bottom:.8rem;
+             padding-bottom:.7rem; border-bottom:1px solid #2a2a2a; }
+.show-opts label { display:flex; gap:.3rem; align-items:center; flex:none; min-width:0; margin:0; font-size:.9em; color:#ddd; }
+.show-opts input { width:auto; }
+.mode.disabled { opacity:.4; }
