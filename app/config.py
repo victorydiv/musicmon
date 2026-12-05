@@ -54,3 +54,7 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 # Personal access token for Discogs lookups (Discogs > Settings > Developers).
 # The "Look up on Discogs" button is hidden when this is empty.
 DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "").strip()
+
+# Where musicmon keeps its database (library index, Discogs track counts).
+# Mount a folder here so the library doesn't need a full re-read on restart.
+DATA_DIR = os.environ.get("DATA_DIR", "/config")

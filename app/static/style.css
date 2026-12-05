@@ -106,3 +106,8 @@ table.grid td.ok { color:#81c784; }
 table.grid td.bad { color:#ff8a80; }
 .status-bar { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; color:#aaa; font-size:.9em; }
 .done-box { background:#14261a; border:1px solid #2e7d32; color:#a5d6a7; border-radius:6px; padding:.6rem 1rem; margin:.8rem 0; }
+
+/* Discogs candidate lists: track count column */
+table.candidates td.trk { white-space:nowrap; text-align:center; }
+table.candidates td.trk .ok { color:#81c784; }
+table.candidates tr.count-match td { background:#14261a; }

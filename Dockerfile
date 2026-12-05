@@ -16,9 +16,10 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && chmod -R a+rX /app
 
 ENV WATCH_DIR=/music \
+    DATA_DIR=/config \
     PYTHONUNBUFFERED=1
 
-VOLUME ["/music"]
+VOLUME ["/music", "/config"]
 EXPOSE 8080
 
 ENTRYPOINT ["/entrypoint.sh"]

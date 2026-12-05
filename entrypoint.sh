@@ -14,5 +14,9 @@ if ! getent passwd "$PUID" >/dev/null 2>&1; then
 fi
 USER_NAME=$(getent passwd "$PUID" | cut -d: -f1)
 
+DATA_DIR=${DATA_DIR:-/config}
+mkdir -p "$DATA_DIR"
+chown "$PUID:$PGID" "$DATA_DIR" 2>/dev/null || true
+
 echo "Starting musicmon as ${USER_NAME}:${GROUP_NAME} (${PUID}:${PGID})"
 exec gosu "$PUID":"$PGID" "$@"

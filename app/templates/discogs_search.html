@@ -35,8 +35,8 @@
   <h2>Choose a release</h2>
   {% if results.items %}
     <p class="muted">Pick the release that matches your copy. Use <b>All versions</b> to see every pressing of an album.
-       Your files: <b>{{ files|length }}</b> tracks.</p>
-    {{ d.candidate_table(results.items, aset, back) }}
+       Your files: <b>{{ files|length }}</b> tracks; releases with the same count are marked &#10003;.</p>
+    {{ d.candidate_table(results.items, aset, back, files|length) }}
     {{ d.pager(results, 'discogs_search', dict(aset.args, artist=artist, album=album, q=query, format=fmt)) }}
   {% else %}
     <p class="empty">No releases found. Try fewer words, a different spelling, or the free-text box.</p>

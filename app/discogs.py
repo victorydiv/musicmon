@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Optional
 
-from app import config
+from app import config, db
 
 log = logging.getLogger("musicmon.discogs")
 
@@ -372,4 +372,25 @@ def normalize(release: dict) -> AlbumInfo:
 
 
 def get_release(release_id: int) -> AlbumInfo:
-    return normalize(_get_json(f"/releases/{int(release_id)}"))
+    info = normalize(_get_json(f"/releases/{int(release_id)}"))
+    db.save_track_count(info.release_id or release_id, len(info.tracks))
+    return info
+
+
+def track_counts(release_ids: list, fetch_limit: int = 4) -> tuple[dict, list]:
+    """Track counts (as the preview page counts them) for search rows. Search
+    results don't include them, so each needs a release lookup; counts are
+    stored in the database, and at most `fetch_limit` are fetched per call so
+    the page can fill them in progressively. Returns (counts, still missing)."""
+    ids = list(dict.fromkeys(int(r) for r in release_ids))
+    counts = db.get_track_counts(ids)
+    missing = [r for r in ids if r not in counts]
+    for rid in missing[:fetch_limit]:
+        try:
+            counts[rid] = len(get_release(rid).tracks)
+        except DiscogsError as exc:
+            if "token" in str(exc) or "rate limit" in str(exc):
+                raise  # affects every row; let the page stop asking
+            log.warning("No track count for release %s: %s", rid, exc)
+            counts[rid] = None
+    return counts, [r for r in ids if r not in counts]

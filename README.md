@@ -41,7 +41,10 @@ converted down to a more space-efficient format automatically.
    ```yaml
    volumes:
      - /path/to/your/music:/music
+     - ./config:/config
    ```
+   `/config` holds a small database (the Library tab's index and Discogs
+   track counts), so restarts don't have to re-read every file's tags.
 2. Pick a host port for the web UI (left side of the `ports:` mapping):
    ```yaml
    ports:
@@ -73,8 +76,10 @@ of them, optionally narrowed by folder, album or artist text.
   the Queue, and writes ID3 tags straight into the MP3s (or FLAC tags into
   FLACs). It can also rename the files to `01 - Title.mp3`.
 - **Scanning:** the library is scanned in the background at startup. After
-  that only changed files are re-read, so **Rescan** is quick. Newly converted
-  files and files you tag here are picked up right away.
+  that only changed files are re-read, so **Rescan** is quick. The index is
+  saved in `/config/musicmon.db`, so after a restart results show up straight
+  away and only new or changed files are read again. Newly converted files
+  and files you tag here are picked up right away.
 - **Queue files are excluded:** files still in the Queue tab are left out of
   the Library tab.
 
@@ -87,7 +92,9 @@ Pending albums have a **Look up on Discogs** button (shown once
    token*, and put it in `DISCOGS_TOKEN` in `docker-compose.yml`.
 2. **Pick the release:** the search is pre-filled from the album's current
    tags. Every matching release is listed with year, country, format, label
-   and catalogue number. **All versions** lists every pressing of an album,
+   and catalogue number, plus its track count (filled in as the page loads
+   and remembered afterwards); releases with the same number of tracks as
+   your files are highlighted with a ✓. **All versions** lists every pressing of an album,
    and you can also paste a Discogs release URL or ID. Nothing is chosen
    automatically.
 3. **Match tracks:** each file is matched to a Discogs track by title and
@@ -123,6 +130,7 @@ Pending albums have a **Look up on Discogs** button (shown once
 | `PUID` / `PGID` | `1000` / `1000` | Run as this uid/gid so created/deleted files match your host user's permissions. |
 | `LOG_LEVEL` | `INFO` | Python logging level. |
 | `DISCOGS_TOKEN` | _(empty)_ | Discogs personal access token; enables "Look up on Discogs" for pending albums. |
+| `DATA_DIR` | `/config` | Where the database lives (library index, Discogs track counts). Mount a folder here to keep it across restarts. |
 
 ## Web UI
 

@@ -2,7 +2,8 @@
 
 A background scan walks WATCH_DIR and reads tags with mutagen, re-reading only
 files whose size/mtime changed since the last scan. Filtering then runs on the
-index, so it's instant.
+index, so it's instant. The index is saved to SQLite (app.db), so after a
+restart only new or changed files are read again.
 """
 import hashlib
 import logging
@@ -10,11 +11,11 @@ import os
 import threading
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from app import config, tagger
+from app import config, db, tagger
 
 log = logging.getLogger("musicmon.library")
 
@@ -63,6 +64,8 @@ _index: dict[str, Entry] = {}
 _lock = threading.Lock()
 _scan_lock = threading.Lock()
 _status = {"scanning": False, "files": 0, "read": 0, "started": None, "finished": None, "error": None}
+_loaded = False
+_SAVE_EVERY = 200
 
 
 def _stamp(path: str) -> Optional[tuple]:
@@ -76,6 +79,30 @@ def _stamp(path: str) -> Optional[tuple]:
 def _read(path: str, stamp: tuple) -> Entry:
     tags = tagger.read_tags(path, file_id(path))
     return Entry(tags=tags, stamp=stamp, issues=issues_for(tags))
+
+
+def _load() -> None:
+    """Fill the index from the database (once, at the start of the first scan)."""
+    global _loaded
+    if _loaded:
+        return
+    _loaded = True
+    entries = {}
+    for path, stamp, data in db.load_library():
+        try:
+            tags = tagger.FileTags(**{**data, "task_id": file_id(path), "path": path})
+        except TypeError:
+            continue
+        entries[path] = Entry(tags=tags, stamp=tuple(stamp), issues=issues_for(tags))
+    with _lock:
+        for path, entry in entries.items():
+            _index.setdefault(path, entry)
+    if entries:
+        log.info("Loaded %d library files from the database", len(entries))
+
+
+def _row(path: str, entry: Entry) -> tuple:
+    return (path, entry.stamp, asdict(entry.tags))
 
 
 def _walk(root: str):
@@ -92,7 +119,9 @@ def scan() -> None:
         return  # one already running
     try:
         _status.update(scanning=True, files=0, read=0, started=time.time(), error=None)
+        _load()
         seen = set()
+        pending = []
         for path in _walk(config.WATCH_DIR):
             seen.add(path)
             _status["files"] += 1
@@ -107,9 +136,15 @@ def scan() -> None:
             _status["read"] += 1
             with _lock:
                 _index[path] = entry
+            pending.append(_row(path, entry))
+            if len(pending) >= _SAVE_EVERY:
+                db.save_library(pending)
+                pending = []
         with _lock:
-            for gone in set(_index) - seen:
-                del _index[gone]
+            gone = list(set(_index) - seen)
+            for path in gone:
+                del _index[path]
+        db.save_library(pending, gone)
         log.info("Library scan done: %d files (%d read)", _status["files"], _status["read"])
     except Exception as exc:
         log.exception("Library scan failed")
@@ -138,8 +173,10 @@ def refresh_folder(folder: str) -> None:
         names = []
     present = {os.path.join(folder, n) for n in names if n.lower().endswith(tagger.AUDIO_EXTS)}
     with _lock:
-        for path in [p for p in _index if os.path.dirname(p) == folder and p not in present]:
+        gone = [p for p in _index if os.path.dirname(p) == folder and p not in present]
+        for path in gone:
             del _index[path]
+    changed = []
     for path in present:
         stamp = _stamp(path)
         if stamp is None:
@@ -151,6 +188,8 @@ def refresh_folder(folder: str) -> None:
         entry = _read(path, stamp)
         with _lock:
             _index[path] = entry
+        changed.append(_row(path, entry))
+    db.save_library(changed, gone)
 
 
 def folder_files(folder: str, exclude: set) -> list:

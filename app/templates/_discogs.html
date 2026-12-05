@@ -10,18 +10,19 @@
 
 {% macro hidden_set(aset) %}{% for k, v in aset.args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
 
-{% macro candidate_table(items, aset, back, show_versions=true) %}
-<table class="grid">
+{% macro candidate_table(items, aset, back, file_count, show_versions=true) %}
+<table class="grid candidates" data-files="{{ file_count }}">
   <thead><tr>
-    <th></th><th>Release</th><th>Year</th><th>Country</th><th>Format</th><th>Label</th><th>Cat#</th><th></th>
+    <th></th><th>Release</th><th title="Tracks on this release (yours: {{ file_count }})">Tracks</th><th>Year</th><th>Country</th><th>Format</th><th>Label</th><th>Cat#</th><th></th>
   </tr></thead>
   <tbody>
   {% for c in items %}
     {% set release_url = url_for('discogs_release', release_id=c.id, back=back, **aset.args) %}
-    <tr>
+    <tr data-release="{{ c.id }}">
       <td>{% if c.thumb %}<img class="thumb" src="{{ c.thumb }}" alt="" loading="lazy">{% else %}<span class="thumb"></span>{% endif %}</td>
       <td><a href="{{ release_url }}">{{ c.title }}</a>
           <div class="dim" style="font-size:.8em">release {{ c.id }}</div></td>
+      <td class="trk"><span class="dim">&hellip;</span></td>
       <td>{{ c.year }}</td>
       <td>{{ c.country }}</td>
       <td>{{ c.format }}</td>
@@ -37,6 +38,48 @@
   {% endfor %}
   </tbody>
 </table>
+<script>
+// Search results don't carry track counts, so fill them in from the server
+// a few at a time (each uncached one is a Discogs release lookup).
+(() => {
+  const table = document.currentScript.previousElementSibling;
+  const want = +table.dataset.files;
+  const UNKNOWN = '<span class="dim" title="Couldn&rsquo;t get the track count">?</span>';
+  const cells = new Map([...table.querySelectorAll("tr[data-release]")]
+    .map(tr => [tr.dataset.release, tr]));
+  const show = (id, n) => {
+    const tr = cells.get(String(id));
+    if (!tr) return;
+    const cell = tr.querySelector(".trk");
+    if (n === null) {
+      cell.innerHTML = UNKNOWN;
+      cells.delete(String(id));
+      return;
+    }
+    const match = n === want;
+    cell.innerHTML = match ? `<b>${n}</b> <span class="ok" title="Same as your ${want} files">&#10003;</span>` : String(n);
+    tr.classList.toggle("count-match", match);
+    cells.delete(String(id));
+  };
+  const giveUp = () => cells.forEach(tr => {
+    tr.querySelector(".trk").innerHTML = UNKNOWN;
+  });
+  async function run() {
+    while (cells.size) {
+      const qs = [...cells.keys()].map(id => "id=" + id).join("&");
+      let data;
+      try {
+        const resp = await fetch("{{ url_for('discogs_track_counts') }}?" + qs, { cache: "no-store" });
+        data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || resp.status);
+      } catch (e) { giveUp(); return; }
+      Object.entries(data.counts).forEach(([id, n]) => show(id, n));
+      if (!data.missing.length) break;
+    }
+  }
+  if (cells.size) run();
+})();
+</script>
 {% endmacro %}
 
 {% macro pager(page, endpoint, args) %}

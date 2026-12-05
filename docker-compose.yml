@@ -26,4 +26,7 @@ services:
       - "8080:8080"
     volumes:
       - /path/to/your/music:/music
+      # musicmon's database (library index, Discogs track counts), so restarts
+      # don't have to re-read every file's tags.
+      - ./config:/config
     restart: unless-stopped

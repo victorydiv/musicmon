@@ -22,8 +22,8 @@
 {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
 {% if results is not none %}
   {% if results.items %}
-    <p class="muted">Your files: <b>{{ file_count }}</b> tracks.</p>
-    {{ d.candidate_table(results.items, aset, back, show_versions=false) }}
+    <p class="muted">Your files: <b>{{ file_count }}</b> tracks; versions with the same count are marked &#10003;.</p>
+    {{ d.candidate_table(results.items, aset, back, file_count, show_versions=false) }}
     {{ d.pager(results, 'discogs_master', dict(aset.args, master_id=master_id, format=fmt, back=search_back)) }}
   {% else %}
     <p class="empty">No versions found{% if fmt %} in that format{% endif %}.</p>

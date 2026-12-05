@@ -312,6 +312,17 @@ def discogs_search():
     )
 
 
+@app.route("/albums/discogs/trackcounts")
+def discogs_track_counts():
+    _require_discogs()
+    ids = [i for i in request.args.getlist("id", type=int) if i][:50]
+    try:
+        counts, missing = discogs.track_counts(ids)
+    except discogs.DiscogsError as exc:
+        return jsonify({"error": str(exc)}), 502
+    return jsonify({"counts": {str(k): v for k, v in counts.items()}, "missing": missing})
+
+
 @app.route("/albums/discogs/master/<int:master_id>")
 def discogs_master(master_id):
     _require_discogs()
