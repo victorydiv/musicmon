@@ -3,12 +3,17 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 from app import config, state
 
 log = logging.getLogger("musicmon.converter")
+
+# Held while checking a destination is free and moving a file there, so two
+# workers can't both pick the same name and overwrite each other.
+_move_lock = threading.Lock()
 
 _INVALID_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -192,7 +197,8 @@ def convert_file(src: Path) -> bool:
 
 
 def execute_task(task) -> bool:
-    """Apply an approved (possibly user-edited) task: move then transcode."""
+    """Apply an approved (possibly user-edited) task: move, then transcode unless
+    the file is already an MP3."""
     src = Path(task.source)
     if not src.exists():
         log.error("Source no longer exists: %s", src)
@@ -203,22 +209,25 @@ def execute_task(task) -> bool:
 
     dest_dir = Path(task.dest_dir)
     final_src = dest_dir / task.filename
+    if task.move_only and final_src.suffix.lower() != ".mp3":
+        raise ValueError("Filename must end in .mp3")
 
     if final_src != src:
         dest_dir.mkdir(parents=True, exist_ok=True)
-        if final_src.exists():
-            log.error("Destination already exists: %s", final_src)
-            return False
-        state.mark_ignored(final_src)
-        log.info("Moving: %s -> %s", src, final_src)
-        try:
-            shutil.move(str(src), str(final_src))
-        except OSError as exc:
-            log.error("Failed to move %s: %s", src, exc)
-            return False
+        with _move_lock:
+            if final_src.exists():
+                raise FileExistsError(f"Already exists, not overwritten: {final_src}")
+            if not task.move_only:
+                state.mark_ignored(final_src)
+            log.info("Moving: %s -> %s", src, final_src)
+            try:
+                shutil.move(str(src), str(final_src))
+            except OSError as exc:
+                log.error("Failed to move %s: %s", src, exc)
+                return False
         src = final_src
 
-    return transcode(src)
+    return True if task.move_only else transcode(src)
 
 
 def transcode(src: Path) -> bool:

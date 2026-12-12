@@ -489,7 +489,11 @@ def discogs_apply(release_id):
         new_name = tagger.filename_for(track, info.disc_total, src.suffix)
         log.info("Tagged from Discogs release %s: %s -> %s", release_id, src, track.title)
         if aset.kind == "queue":
-            new_dest = str(converter.proposed_dest_dir(src, album["album"]))
+            if src.suffix.lower() == ".mp3":  # a loose MP3 waiting to be moved
+                new_dest = (library.album_folder_for(str(src.parent), album["album"])
+                            if album["album"] else aset.key)
+            else:
+                new_dest = str(converter.proposed_dest_dir(src, album["album"]))
             tasks.store.update(file_id, dest_dir=new_dest, filename=new_name)
             open_key = open_key or f"pending:{new_dest}"
         elif request.form.get("rename"):
@@ -499,6 +503,7 @@ def discogs_apply(release_id):
         failures += _rename_files(renames)
     if aset.kind == "library":
         library.refresh_folder(aset.key)
+        library.propose_moves()  # loose MP3s that now have an album tag
 
     if failures:
         return _message("Some files couldn't be updated",
@@ -549,7 +554,9 @@ def library_page():
         clean_albums=sum(1 for r in results if r.clean),
         page=page, pages=pages, filter_args=filter_args, status=st,
         queued_count=len(exclude), discogs_enabled=discogs.enabled(),
-        done_folder=done_folder, done_count=request.args.get("n", type=int),
+        done_folder=done_folder,
+        done_queued=sum(1 for p in exclude if done_folder and os.path.dirname(p) == done_folder),
+        done_count=request.args.get("n", type=int),
     ))
     if submitted:
         resp.set_cookie("lib_q", urlencode(filter_args, doseq=True), samesite="Lax")
@@ -594,6 +601,8 @@ def _run_task(task_id: str) -> None:
         tasks.store.update(task_id, status=tasks.DONE, error=None)
         try:
             library.refresh_folder(task.dest_dir)  # new MP3 shows up in the Library tab
+            if task.move_only:
+                library.refresh_folder(os.path.dirname(task.source))
         except Exception:
             log.exception("Library refresh failed for %s", task.dest_dir)
     else:

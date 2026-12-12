@@ -30,6 +30,11 @@ class Task:
     art_mtime: Optional[float] = None
 
     @property
+    def move_only(self) -> bool:
+        """Already an MP3: approving just moves it, nothing is converted."""
+        return self.source.lower().endswith(".mp3")
+
+    @property
     def output_name(self) -> str:
         return str(Path(self.filename).with_suffix(".mp3"))
 

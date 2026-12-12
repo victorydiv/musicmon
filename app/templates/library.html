@@ -43,7 +43,8 @@
 {% if done_folder %}
 <div class="done-box">Tagged {{ done_count or 0 }} file{{ "s" if done_count != 1 }} in <b>{{ done_folder }}</b>.
   {% if results|selectattr("folder", "equalto", done_folder)|list %}It still has some of the problems you searched for (see below).
-  {% else %}It no longer matches this search.{% endif %}</div>
+  {% else %}It no longer matches this search.{% endif %}
+  {% if done_queued %}{{ done_queued }} file{{ "s" if done_queued != 1 }} from this folder {{ "are" if done_queued != 1 else "is" }} waiting for approval in the <a href="{{ url_for('index') }}">Queue tab</a>.{% endif %}</div>
 {% endif %}
 
 {% if not searchable %}

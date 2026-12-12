@@ -88,6 +88,24 @@ First / Previous / page numbers / Next / Last buttons and a "go to page" box.
 - **Queue files are excluded:** files still in the Queue tab are left out of
   the Library tab.
 
+## Loose MP3s in artist folders
+
+MP3s sitting directly in an artist's folder instead of an album folder are
+found by the library scan (at startup and on **Rescan**) and added to
+**Pending review** in the Queue tab, marked *Move only*. You can edit, approve
+or skip them like FLACs; approving moves the file without re-encoding it.
+
+- **Destination:** the album folder already holding that album under the
+  artist (e.g. `Album (2001)`), otherwise a new folder named after the `ALBUM`
+  tag. Existing files are never overwritten.
+- **What counts as an artist folder:** one named after the files' artist or
+  album artist, or a top-level folder that has album folders inside it.
+- **No album tag:** these can't be placed, so they stay in the Library tab
+  under the *Loose in artist folder* problem. Once tagged from Discogs there,
+  they're added to the queue.
+- MP3 moves always need approval, even with `REQUIRE_APPROVAL=false`. Set
+  `ORGANIZE_BY_ALBUM=false` to turn this off.
+
 ## Tagging from Discogs
 
 Pending albums have a **Look up on Discogs** button (shown once

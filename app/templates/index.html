@@ -7,6 +7,7 @@
   <div class="task">
     <div class="task-main">
       <div class="source">{{ t.source }}</div>
+      {% if t.move_only %}<div class="muted">Move only &middot; already an MP3, loose in the artist folder</div>{% endif %}
       {% if t.error %}<div class="status-error">⚠ {{ t.error }}</div>{% endif %}
       {% if show_art and t.has_art == false %}<div class="art-warn">✕ No embedded album art</div>{% endif %}
     </div>
