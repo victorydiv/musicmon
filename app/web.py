@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from flask import (Flask, Response, abort, jsonify, make_response, redirect, render_template,
                    request, url_for)
 
-from app import config, converter, discogs, library, state, tagger, tasks
+from app import config, converter, discogs, library, lidarr, state, tagger, tasks
 
 log = logging.getLogger("musicmon.web")
 
@@ -554,6 +554,7 @@ def library_page():
         clean_albums=sum(1 for r in results if r.clean),
         page=page, pages=pages, filter_args=filter_args, status=st,
         queued_count=len(exclude), discogs_enabled=discogs.enabled(),
+        lidarr_enabled=lidarr.enabled(),
         done_folder=done_folder,
         done_queued=sum(1 for p in exclude if done_folder and os.path.dirname(p) == done_folder),
         done_count=request.args.get("n", type=int),
@@ -584,6 +585,34 @@ def library_cover():
     if not data:
         abort(404)
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+
+@app.route("/library/lidarr", methods=["POST"])
+def library_lidarr():
+    """Ask Lidarr to look for a better copy of one album."""
+    if not lidarr.enabled():
+        abort(404)
+    folder = os.path.normpath(request.form.get("folder", ""))
+    if not _inside_library(folder):
+        abort(404)
+    library.refresh_folder(folder)
+    files = library.low_bitrate_files(folder, _active_queue_paths())
+    if not files:
+        return jsonify({"error": "No low-bitrate MP3s here any more. Reload the page."}), 409
+    try:
+        return jsonify(lidarr.search_better(folder, files))
+    except lidarr.LidarrError as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@app.route("/library/lidarr/<int:command_id>")
+def library_lidarr_status(command_id):
+    if not lidarr.enabled():
+        abort(404)
+    try:
+        return jsonify(lidarr.command_status(command_id))
+    except lidarr.LidarrError as exc:
+        return jsonify({"error": str(exc)}), 502
 
 
 def _run_task(task_id: str) -> None:

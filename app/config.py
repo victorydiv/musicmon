@@ -14,6 +14,9 @@ WATCH_DIR = os.environ.get("WATCH_DIR", "/music")
 # Target MP3 bitrate passed to ffmpeg's -b:a flag.
 MP3_BITRATE = os.environ.get("MP3_BITRATE", "320k")
 
+# MP3s below this many kbps are flagged as low bitrate in the Library tab.
+MIN_BITRATE = int(os.environ.get("MIN_BITRATE", "320"))
+
 # Delete the source FLAC after a successful conversion.
 DELETE_ORIGINAL = _bool_env("DELETE_ORIGINAL", True)
 
@@ -54,6 +57,13 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 # Personal access token for Discogs lookups (Discogs > Settings > Developers).
 # The "Look up on Discogs" button is hidden when this is empty.
 DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "").strip()
+
+# Lidarr, for "Find better copy" on low-bitrate albums in the Library tab.
+# The button is hidden unless both the URL and API key are set.
+LIDARR_URL = os.environ.get("LIDARR_URL", "").strip().rstrip("/")
+LIDARR_API_KEY = os.environ.get("LIDARR_API_KEY", "").strip()
+# Set to false if Lidarr uses HTTPS with a self-signed certificate.
+LIDARR_VERIFY_SSL = _bool_env("LIDARR_VERIFY_SSL", True)
 
 # Where musicmon keeps its database (library index, Discogs track counts).
 # Mount a folder here so the library doesn't need a full re-read on restart.

@@ -21,6 +21,11 @@ services:
       # Discogs personal access token for "Look up on Discogs" tagging
       # (Discogs > Settings > Developers > Generate new token). Leave empty to hide it.
       - DISCOGS_TOKEN=
+      # "Find better copy in Lidarr" for low-bitrate albums. Both containers must be
+      # on the same Docker network. API key: Lidarr > Settings > General. Leave the
+      # key empty to hide the button.
+      - LIDARR_URL=http://lidarr:8686
+      - LIDARR_API_KEY=
     ports:
       # Change the left (host) side to whatever port you want to use, e.g. "9091:8080".
       - "8080:8080"

@@ -29,6 +29,7 @@ CRITERIA = {
     "track": "Missing track number",
     "year": "Missing year",
     "loose": "Loose in artist folder",
+    "bitrate": f"MP3 bitrate below {config.MIN_BITRATE}k",
 }
 
 
@@ -54,6 +55,9 @@ def issues_for(t: tagger.FileTags) -> set:
         found.add("track")
     if not t.year:
         found.add("year")
+    # 2% slack: a file's measured bitrate can land just under its nominal one.
+    if t.bitrate and t.path.lower().endswith(".mp3") and t.bitrate < config.MIN_BITRATE * 0.98:
+        found.add("bitrate")
     return found
 
 
@@ -315,6 +319,7 @@ class AlbumResult:
     flagged: list           # [(FileTags, issues)] files with the checked problems
     counts: dict            # criterion -> number of flagged files with it
     has_art: bool           # any file in the folder has art (for the thumbnail)
+    low_bitrate: int = 0    # MP3s below MIN_BITRATE, whatever problems are checked
     files: list = field(default_factory=list)  # [(FileTags, issues)] every file, for clean albums
 
     @property
@@ -375,10 +380,15 @@ def query(criteria: set, match_all: bool, text: str, exclude: set, show: str = "
             flagged=flagged,
             counts={c: counts[c] for c in CRITERIA if counts.get(c)},
             has_art=any(e.tags.has_picture for e in folder_entries),
+            low_bitrate=sum("bitrate" in e.issues for e in folder_entries),
             files=files,
         ))
     results.sort(key=lambda r: (r.artist.lower(), r.album.lower() or r.name.lower(), r.folder.lower()))
     return results
+
+
+def low_bitrate_files(folder: str, exclude: set) -> list:
+    return [t for t in folder_files(folder, exclude) if "bitrate" in issues_for(t)]
 
 
 def first_with_art(folder: str) -> Optional[str]:

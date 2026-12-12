@@ -66,7 +66,8 @@ converted down to a more space-efficient format automatically.
 
 The **Library** tab finds files in your music folder that need tag work. You
 can check any of: missing album art, filename doesn't match title, and missing
-title, artist, album, track number or year. Then match **any** or **all**
+title, artist, album, track number or year, MP3s loose in an artist folder,
+and MP3s with a bitrate below `MIN_BITRATE` (320k). Then match **any** or **all**
 of them, optionally narrowed by folder, album or artist text.
 
 **Show albums** picks what's listed: albums *with* the checked problems,
@@ -87,6 +88,26 @@ First / Previous / page numbers / Next / Last buttons and a "go to page" box.
   and files you tag here are picked up right away.
 - **Queue files are excluded:** files still in the Queue tab are left out of
   the Library tab.
+
+## Replacing low-bitrate albums with Lidarr
+
+With `LIDARR_URL` and `LIDARR_API_KEY` set, albums in the Library tab that
+have MP3s below `MIN_BITRATE` get a **Find better copy in Lidarr** button. It
+starts an album search in Lidarr and shows the outcome. Lidarr picks the
+release, downloads it and replaces the old files.
+
+Lidarr only replaces files if the artist's quality profile lets it:
+
+- **Upgrades Allowed** must be on, with **Upgrade Until** set to MP3-320. A
+  lossless cutoff can make Lidarr re-download albums again and again, because
+  musicmon turns each FLAC into an MP3.
+- **To replace VBR files**, MP3-320 must rank above them. Lidarr groups
+  MP3-VBR-V0 and MP3-320 together as equals by default; use *Edit Groups* in
+  the profile to move MP3-320 out and above.
+
+If the profile would block a replacement, the button says why instead of
+searching. If Lidarr's records don't match the files on disk (e.g. they were
+converted or renamed since), it rescans the artist's folder first.
 
 ## Loose MP3s in artist folders
 
@@ -139,6 +160,7 @@ Pending albums have a **Look up on Discogs** button (shown once
 |---|---|---|
 | `WATCH_DIR` | `/music` | Folder to watch recursively (mount your library here). |
 | `MP3_BITRATE` | `320k` | Passed to ffmpeg's `-b:a`. |
+| `MIN_BITRATE` | `320` | MP3s below this many kbps are flagged as low bitrate in the Library tab (VBR files are judged by their average). |
 | `DELETE_ORIGINAL` | `true` | Delete the source `.flac` after a successful conversion. |
 | `OVERWRITE_EXISTING` | `false` | Overwrite an existing same-named `.mp3` instead of skipping. |
 | `STABILITY_SECONDS` | `5` | Seconds a file's size must stay unchanged before it's considered fully written. |
@@ -153,6 +175,9 @@ Pending albums have a **Look up on Discogs** button (shown once
 | `PUID` / `PGID` | `1000` / `1000` | Run as this uid/gid so created/deleted files match your host user's permissions. |
 | `LOG_LEVEL` | `INFO` | Python logging level. |
 | `DISCOGS_TOKEN` | _(empty)_ | Discogs personal access token; enables "Look up on Discogs" for pending albums. |
+| `LIDARR_URL` | _(empty)_ | Lidarr's address, e.g. `http://lidarr:8686` (include the URL base if you use one). |
+| `LIDARR_API_KEY` | _(empty)_ | Lidarr API key (Settings → General); enables "Find better copy in Lidarr". |
+| `LIDARR_VERIFY_SSL` | `true` | Set to `false` if Lidarr uses HTTPS with a self-signed certificate. |
 | `DATA_DIR` | `/config` | Where the database lives (library index, Discogs track counts). Mount a folder here to keep it across restarts. |
 
 ## Web UI

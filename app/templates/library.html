@@ -82,9 +82,13 @@
         {% else %}
           <span class="muted">Set DISCOGS_TOKEN to fix these from Discogs.</span>
         {% endif %}
+        {% if lidarr_enabled and r.low_bitrate %}
+          <button class="btn discogs lidarr" type="button" data-folder="{{ r.folder }}">Find better copy in Lidarr</button>
+          <span class="muted lidarr-note" role="status"></span>
+        {% endif %}
       </div>
       <table class="grid">
-        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Art</th><th>Problems</th></tr></thead>
+        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th></tr></thead>
         <tbody>
         {% for t, hits in r.rows %}
           <tr>
@@ -94,6 +98,7 @@
             <td class="{{ 'bad' if not t.album }}">{{ t.album or "—" }}</td>
             <td class="{{ 'bad' if t.track is none }}">{{ t.track if t.track is not none else "—" }}</td>
             <td class="{{ 'bad' if not t.year }}">{{ t.year or "—" }}</td>
+            <td style="white-space:nowrap">{% if t.bitrate %}{{ t.bitrate }}k{% if t.vbr %} VBR{% endif %}{% else %}&mdash;{% endif %}</td>
             <td class="{{ 'ok' if t.has_picture else 'bad' }}">{{ "✓" if t.has_picture else "✕" }}</td>
             <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% else %}<span class="dim">&mdash;</span>{% endfor %}</td>
           </tr>
@@ -134,6 +139,35 @@
   document.querySelectorAll(".ts").forEach(el => {
     el.textContent = new Date(parseFloat(el.dataset.ts) * 1000).toLocaleString();
   });
+
+  // "Find better copy in Lidarr": start the search, then follow it to the end.
+  document.querySelectorAll("button.lidarr").forEach(btn => btn.addEventListener("click", async () => {
+    const note = btn.parentElement.querySelector(".lidarr-note");
+    const get = async (url, opts) => {
+      const r = await fetch(url, { cache: "no-store", ...opts });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.status);
+      return data;
+    };
+    btn.disabled = true;
+    note.textContent = "Asking Lidarr…";
+    try {
+      const job = await get("{{ url_for('library_lidarr') }}",
+        { method: "POST", body: new URLSearchParams({ folder: btn.dataset.folder }) });
+      note.textContent = job.message;
+      for (let i = 0; i < 100; i++) {
+        await new Promise(done => setTimeout(done, 3000));
+        const s = await get("{{ url_for('library_lidarr_status', command_id=0) }}".replace(/0$/, job.command));
+        if (s.done) {
+          note.textContent = `${job.message} Finished: ${s.message || s.status}`;
+          break;
+        }
+      }
+    } catch (e) {
+      note.textContent = e.message;
+    }
+    btn.disabled = false;
+  }));
 
   // While a scan runs, show progress and reload once it finishes.
   const scan = document.getElementById("scan-status");

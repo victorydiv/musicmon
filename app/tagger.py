@@ -10,7 +10,7 @@ from typing import Optional
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import (APIC, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TPUB, TRCK, TXXX,
                          ID3NoHeaderError)
-from mutagen.mp3 import MP3
+from mutagen.mp3 import MP3, BitrateMode
 
 from app import converter
 
@@ -35,6 +35,8 @@ class FileTags:
     year: str = ""
     duration: Optional[float] = None
     has_picture: bool = False
+    bitrate: Optional[int] = None  # kbps; the average for VBR
+    vbr: bool = False              # variable or average bitrate (MP3 only)
 
 
 def _first(tags, key: str) -> str:
@@ -61,6 +63,10 @@ def read_tags(path: str, task_id: str = "") -> FileTags:
     return info
 
 
+def _kbps(audio) -> Optional[int]:
+    return round(audio.info.bitrate / 1000) or None
+
+
 def _read_flac(path: str, info: FileTags) -> None:
     audio = FLAC(path)
     tags = audio.tags
@@ -73,6 +79,7 @@ def _read_flac(path: str, info: FileTags) -> None:
     info.year = (_first(tags, "date") or _first(tags, "year"))[:4]
     info.duration = audio.info.length if audio.info else None
     info.has_picture = bool(audio.pictures)
+    info.bitrate = _kbps(audio)
 
 
 def _read_mp3(path: str, info: FileTags) -> None:
@@ -92,6 +99,8 @@ def _read_mp3(path: str, info: FileTags) -> None:
     info.year = (text("TDRC") or text("TYER"))[:4]
     info.duration = audio.info.length if audio.info else None
     info.has_picture = bool(tags.getall("APIC")) if tags else False
+    info.bitrate = _kbps(audio)
+    info.vbr = audio.info.bitrate_mode in (BitrateMode.VBR, BitrateMode.ABR)
 
 
 def filename_matches_title(filename: str, title: str) -> bool:
