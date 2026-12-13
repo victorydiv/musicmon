@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from flask import (Flask, Response, abort, jsonify, make_response, redirect, render_template,
                    request, url_for)
 
-from app import config, converter, discogs, library, lidarr, navidrome, state, tagger, tasks
+from app import config, converter, discogs, exttags, library, lidarr, navidrome, state, tagger, tasks
 
 log = logging.getLogger("musicmon.web")
 
@@ -597,7 +597,7 @@ def library_page():
         clean_albums=sum(1 for r in results if r.clean),
         page=page, pages=pages, filter_args=filter_args, status=st,
         queued_count=len(exclude), discogs_enabled=discogs.enabled(),
-        lidarr_enabled=lidarr.enabled(),
+        lidarr_enabled=lidarr.enabled(), tag_names=exttags.SUGGESTIONS,
         done_folder=done_folder,
         done_queued=sum(1 for p in exclude if done_folder and os.path.dirname(p) == done_folder),
         done_count=request.args.get("n", type=int),
@@ -649,6 +649,35 @@ def library_delete():
     log.info("Deleted by user: %s", path)
     library.refresh_folder(folder)
     return jsonify({"deleted": True})
+
+
+@app.route("/library/tags", methods=["GET", "POST"])
+def library_tags():
+    """Extended tags of one song (with an id) or of every song in an album."""
+    data = request.args if request.method == "GET" else request.get_json(silent=True)
+    if data is None or not hasattr(data, "get"):
+        abort(400)
+    folder, wanted = data.get("folder"), data.get("id")
+    if not isinstance(folder, str) or not folder or not _inside_library(folder):
+        abort(404)
+    library.refresh_folder(folder)
+    paths = [f.path for f in library.folder_files(folder, _active_queue_paths())
+             if not wanted or f.task_id == wanted]
+    if not paths:
+        return jsonify({"error": "Those files are no longer here, or they're in the Queue tab. Reload the page."}), 409
+    try:
+        if request.method == "GET":
+            return jsonify(exttags.combined(paths))
+        changes = exttags.clean_changes(data.get("changes"))
+        written, failures = exttags.apply(paths, changes)
+    except exttags.TagError as exc:
+        return jsonify({"error": str(exc)}), 400
+    log.info("Extended tags changed on %d file(s) in %s: %s", written, folder, ", ".join(changes))
+    library.refresh_folder(folder)
+    library.propose_moves()  # loose MP3s that now have an album tag
+    if failures:
+        return jsonify({"error": f"{written} file(s) saved, but these failed: " + "; ".join(failures)}), 500
+    return jsonify({"written": written})
 
 
 @app.route("/library/lidarr", methods=["POST"])

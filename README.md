@@ -103,6 +103,23 @@ First / Previous / page numbers / Next / Last buttons and a "go to page" box.
 - **Queue files are excluded:** files still in the Queue tab are left out of
   the Library tab.
 
+## Extended tags
+
+In the Library tab, **Extended tags** shows every tag field in a file, like
+Mp3tag's Alt+T window, so you can change, add or remove any of them.
+
+- **At the top of an album**, changes apply to every song in that folder, even
+  ones not listed because they have no problems. Fields that differ between
+  songs show `< keep >` and stay as they are unless you type a value or remove
+  them.
+- **Next to a song**, changes apply to that song only.
+- To give a field several values, add it again with the same name.
+- Only the fields you change are written. There is no undo. Album art and other
+  non-text data are left alone and can't be edited here.
+- MP3s and FLACs use the same names (`ALBUMARTIST`, `COMPOSER`, `BPM`, ...).
+  Names without a standard ID3 frame are stored as custom (`TXXX`) fields.
+- Songs still in the Queue tab aren't included.
+
 ## Deleting files
 
 Files have a **Delete** button in the Library tab (expand the album) and a

@@ -108,6 +108,7 @@
         {% else %}
           <span class="muted">Set DISCOGS_TOKEN to fix these from Discogs.</span>
         {% endif %}
+        <button class="btn discogs tags" type="button" data-folder="{{ r.folder }}" data-name="{{ r.folder }}">Extended tags</button>
         {% if lidarr_enabled and r.low_bitrate %}
           <button class="btn discogs lidarr" type="button" data-folder="{{ r.folder }}">Find better copy in Lidarr</button>
           <span class="muted lidarr-note" role="status"></span>
@@ -127,7 +128,8 @@
             <td style="white-space:nowrap">{% if t.bitrate %}{{ t.bitrate }}k{% if t.vbr %} VBR{% endif %}{% else %}&mdash;{% endif %}</td>
             <td class="{{ 'ok' if t.has_picture else 'bad' }}">{{ "✓" if t.has_picture else "✕" }}</td>
             <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% else %}<span class="dim">&mdash;</span>{% endfor %}</td>
-            <td><button class="btn small delete" type="button" data-folder="{{ r.folder }}" data-id="{{ t.task_id }}" data-name="{{ t.filename }}">Delete</button></td>
+            <td style="white-space:nowrap"><button class="btn small tags" type="button" data-folder="{{ r.folder }}" data-id="{{ t.task_id }}" data-name="{{ t.filename }}">Extended tags</button>
+              <button class="btn small delete" type="button" data-folder="{{ r.folder }}" data-id="{{ t.task_id }}" data-name="{{ t.filename }}">Delete</button></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -139,6 +141,23 @@
 
   {{ pager(page, pages, 'library_page', filter_args, summary=total_albums ~ " albums") }}
 {% endif %}
+
+<dialog id="tags-dialog" data-url="{{ url_for('library_tags') }}" aria-labelledby="tags-heading">
+  <h2 id="tags-heading">Extended tags</h2>
+  <div class="tags-target muted"></div>
+  <div class="tags-scroll">
+    <table class="grid"><thead><tr><th>Field</th><th>Value</th><th></th></tr></thead><tbody></tbody></table>
+    <button class="btn small tags-add" type="button">Add field</button>
+    <p class="tags-other muted"></p>
+  </div>
+  <p class="tags-note muted" role="status"></p>
+  <div class="actions">
+    <button class="btn primary tags-save" type="button">Save</button>
+    <button class="btn tags-cancel" type="button">Cancel</button>
+  </div>
+  <datalist id="tag-names">{% for name in tag_names %}<option value="{{ name }}">{% endfor %}</datalist>
+</dialog>
+<script src="{{ url_for('static', filename='tags.js') }}" defer></script>
 
 <script>
 (() => {
