@@ -45,7 +45,7 @@ details.album > summary.with-cover { display:flex; align-items:center; gap:.75re
 .task-main { flex: 1 1 260px; min-width:220px; word-break: break-all; }
 .task-main .source { font-size:.9em; }
 label { display:block; font-size:.75em; color:#aaa; margin-bottom:.2rem; flex: 1 1 220px; min-width:200px; }
-input[type=text] { width: 100%; box-sizing: border-box; background:#222; color:#eee;
+input[type=text], .form-row input[type=number] { width: 100%; box-sizing: border-box; background:#222; color:#eee;
                     border:1px solid #444; border-radius:4px; padding:.4rem; font-size:.9em; }
 .actions { display:flex; gap:.4rem; align-items:flex-end; }
 button { padding: .5rem 1rem; border:none; border-radius:4px; cursor:pointer; font-size:.9em; }
@@ -129,3 +129,11 @@ table.candidates tr.count-match td { background:#14261a; }
 .mode.disabled { opacity:.4; }
 button.delete, .btn.delete { background:#7f1d1d; color:#fff; }
 .nav-tools { margin-left:auto; display:flex; gap:.6rem; align-items:center; }
+button.sort { background:none; color:inherit; font:inherit; padding:0; white-space:nowrap; }
+button.sort:hover, th[aria-sort] button.sort { color:#FED100; }
+th[aria-sort=ascending] button.sort::after { content:" ▲"; }
+th[aria-sort=descending] button.sort::after { content:" ▼"; }
+.sort-bar { display:flex; flex-wrap:wrap; gap:.2rem .9rem; align-items:center; padding:.45rem .5rem; margin:.6rem 0;
+            border-bottom:1px solid #444; font-size:.85em; }
+.sort-bar a { color:#aaa; text-decoration:none; font-weight:600; }
+.sort-bar a:hover, .sort-bar a.active { color:#FED100; }

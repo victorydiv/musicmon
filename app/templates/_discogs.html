@@ -11,7 +11,7 @@
 {% macro hidden_set(aset) %}{% for k, v in aset.args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
 
 {% macro candidate_table(items, aset, back, file_count, show_versions=true) %}
-<table class="grid candidates" data-files="{{ file_count }}">
+<table class="grid candidates sortable" data-files="{{ file_count }}">
   <thead><tr>
     <th></th><th>Release</th><th title="Tracks on this release (yours: {{ file_count }})">Tracks</th><th>Year</th><th>Country</th><th>Format</th><th>Label</th><th>Cat#</th><th></th>
   </tr></thead>

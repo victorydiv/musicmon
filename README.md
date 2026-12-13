@@ -70,6 +70,20 @@ title, artist, album, track number or year, MP3s loose in an artist folder,
 and MP3s with a bitrate below `MIN_BITRATE` (320k). Then match **any** or **all**
 of them, optionally narrowed by folder, album or artist text.
 
+You can also limit results by **year** range, **track count** range,
+**genre** and **format** (MP3 or FLAC). These look at the album as a whole: its year is the
+one most of its files have, and its track count is the number of files in the
+folder. Albums with no year tag are left out while a year limit is set.
+
+**Missing tracks** finds incomplete albums from gaps in the track numbers and
+the track total in the tags (`3/12`), and lists which numbers are missing.
+Folders with unnumbered files or a mix of albums are skipped, and a disc
+that's missing entirely isn't noticed.
+
+**Sorting:** use *Sort albums by* to order all the results; click the same one
+again to reverse it. Inside an album, and in the Discogs release lists, click
+a column header to sort that table.
+
 **Show albums** picks what's listed: albums *with* the checked problems,
 albums *without any* of them (all problems checked = albums that are
 completely clean), or all albums. Results are 50 albums per page, with

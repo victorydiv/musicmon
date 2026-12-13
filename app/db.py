@@ -14,7 +14,7 @@ from app import config
 log = logging.getLogger("musicmon.db")
 
 # Bump when the stored tag fields change, so old rows get re-read.
-LIBRARY_SCHEMA = 2
+LIBRARY_SCHEMA = 3
 
 _conn: Optional[sqlite3.Connection] = None
 _lock = threading.Lock()

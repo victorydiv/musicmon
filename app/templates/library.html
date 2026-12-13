@@ -16,6 +16,8 @@
 </div>
 
 <form method="get" class="panel" id="filter-form">
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="dir" value="{{ 'desc' if descending else 'asc' }}">
   <div class="show-opts">
     <span class="muted">Show albums</span>
     {% for key, label in show_options.items() %}
@@ -36,7 +38,19 @@
     </div>
     <label style="flex:1 1 240px">Folder, album or artist contains
       <input type="text" name="text" value="{{ text }}" placeholder="optional"></label>
+  </div>
+  <div class="form-row">
+    <label>Year from<input type="number" name="year_from" min="0" max="9999" value="{{ limits.year_from if limits.year_from is not none }}" placeholder="any"></label>
+    <label>Year to<input type="number" name="year_to" min="0" max="9999" value="{{ limits.year_to if limits.year_to is not none }}" placeholder="any"></label>
+    <label>Min tracks<input type="number" name="tracks_min" min="0" value="{{ limits.tracks_min if limits.tracks_min is not none }}" placeholder="any"></label>
+    <label>Max tracks<input type="number" name="tracks_max" min="0" value="{{ limits.tracks_max if limits.tracks_max is not none }}" placeholder="any"></label>
+    <label>Genre contains<input type="text" name="genre" value="{{ limits.genre }}" placeholder="any" list="genres" autocomplete="off"></label>
+    <datalist id="genres">{% for g in genres %}<option value="{{ g }}">{% endfor %}</datalist>
+    <label>Format<select name="format">
+      {% for key, label in formats.items() %}<option value="{{ key }}"{% if key == limits.fmt %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
     <button class="btn primary" type="submit">Search</button>
+    <a class="btn small" href="{{ url_for('library_page', mode='any', c=criteria.keys()|list, show='problems') }}">Reset</a>
   </div>
 </form>
 
@@ -57,6 +71,17 @@
     <b>{{ total_files }}</b> file{{ "s" if total_files != 1 }} with problems{% endif %}.
     {% if queued_count %}{{ queued_count }} file{{ "s" if queued_count != 1 }} still in the Queue tab {{ "are" if queued_count != 1 else "is" }} not included.{% endif %}</p>
 
+  {% if results %}
+  <div class="sort-bar" role="group" aria-label="Sort albums">
+    <span class="muted">Sort albums by</span>
+    {% for key, label in sorts.items() %}
+      {% set active = key == sort %}
+      <a href="{{ url_for('library_page', **dict(filter_args, sort=key, dir='desc' if active and not descending else 'asc')) }}"
+         class="{{ 'active' if active }}"{% if active %} title="Click to reverse"{% endif %}>{{ label }}{% if active %} {{ "▼" if descending else "▲" }}{% endif %}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   {% for r in results %}
     <details class="album{{ ' clean' if r.clean }}" data-key="lib:{{ r.folder }}">
       <summary class="with-cover">
@@ -66,14 +91,15 @@
           {%- else %}<span class="cover missing" title="No embedded album art">&#x2715;</span>{% endif -%}
         </span>
         <span class="lib-summary">
-          <span>{% if r.artist %}{{ r.artist }} &ndash; {% endif %}{{ r.album or r.name }}</span>
+          <span>{% if r.artist %}{{ r.artist }} &ndash; {% endif %}{{ r.album or r.name }}{% if r.year %} ({{ r.year }}){% endif %}</span>
           {% if r.clean %}
           <span class="art-note ok">&#10003; {{ r.total }} file{{ "s" if r.total != 1 }}, {{ "no problems" if selected|length == criteria|length else "none of the checked problems" }}</span>
           {% else %}
-          <span class="art-note">{{ r.flagged|length }} of {{ r.total }} file{{ "s" if r.total != 1 }}:
+          <span class="art-note">{% if r.flagged %}{{ r.flagged|length }} of {{ r.total }} file{{ "s" if r.total != 1 }}:{% else %}{{ r.total }} file{{ "s" if r.total != 1 }}:{% endif %}
+            {% if r.missing %}<span class="issue">Missing tracks: {{ r.missing }}</span>{% endif %}
             {% for key, n in r.counts.items() %}<span class="issue">{{ criteria[key] }}{% if r.flagged|length > 1 %} &times;{{ n }}{% endif %}</span>{% endfor %}</span>
           {% endif %}
-          <span class="path">{{ r.folder }}</span>
+          <span class="path">{% if r.genre %}{{ r.genre }} &middot; {% endif %}{% if r.bitrate %}{{ r.bitrate }}k &middot; {% endif %}{{ r.folder }}</span>
         </span>
       </summary>
       <div class="album-actions">
@@ -87,7 +113,7 @@
           <span class="muted lidarr-note" role="status"></span>
         {% endif %}
       </div>
-      <table class="grid">
+      <table class="grid sortable">
         <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th><th></th></tr></thead>
         <tbody>
         {% for t, hits in r.rows %}

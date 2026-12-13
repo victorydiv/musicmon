@@ -542,12 +542,30 @@ def _parse_library_args(args) -> tuple:
     return criteria, match_all, text, show
 
 
+def _parse_album_filter(args) -> library.AlbumFilter:
+    def number(name: str) -> Optional[int]:
+        value = args.get(name, type=int)
+        return value if value is not None and value >= 0 else None
+
+    def ordered(low, high):
+        return (high, low) if low is not None and high is not None and low > high else (low, high)
+
+    year_from, year_to = ordered(number("year_from"), number("year_to"))
+    tracks_min, tracks_max = ordered(number("tracks_min"), number("tracks_max"))
+    fmt = args.get("format", "")
+    return library.AlbumFilter(year_from, year_to, tracks_min, tracks_max,
+                               args.get("genre", "").strip(), fmt if fmt in library.FORMATS else "")
+
+
 @app.route("/library")
 def library_page():
     submitted = "mode" in request.args
     if not submitted and request.cookies.get("lib_q"):
         return redirect(_library_home())  # the tab reopens your last search
     criteria, match_all, text, show = _parse_library_args(request.args)
+    limits = _parse_album_filter(request.args)
+    sort = request.args.get("sort") if request.args.get("sort") in library.SORTS else "artist"
+    descending = request.args.get("dir") == "desc"
     if not submitted:
         criteria = set(library.CRITERIA)  # first visit: everything, "any"
     page = max(1, request.args.get("page", 1, type=int))
@@ -556,16 +574,23 @@ def library_page():
     st = library.status()
     exclude = _active_queue_paths()
     searchable = bool(criteria) or show != "problems"
-    results = library.query(criteria, match_all, text, exclude, show) if searchable else []
+    results = library.query(criteria, match_all, text, exclude, show, limits, sort, descending) if searchable else []
     pages = max(1, (len(results) + per_page - 1) // per_page)
     page = min(page, pages)
     shown = results[(page - 1) * per_page: page * per_page]
 
     done_folder = request.args.get("done")
     filter_args = {"c": sorted(criteria), "mode": "all" if match_all else "any", "text": text, "show": show}
+    filter_args.update({name: value for name, value in (
+        ("year_from", limits.year_from), ("year_to", limits.year_to),
+        ("tracks_min", limits.tracks_min), ("tracks_max", limits.tracks_max),
+        ("genre", limits.genre), ("format", limits.fmt),
+        ("sort", sort if sort != "artist" or descending else ""), ("dir", "desc" if descending else "")) if value not in (None, "")})
     resp = make_response(render_template(
         "library.html",
         criteria=library.CRITERIA, selected=criteria, match_all=match_all, text=text,
+        sorts=library.SORTS, sort=sort, descending=descending, genres=library.genres(),
+        limits=limits, formats=library.FORMATS,
         show=show, show_options=library.SHOW, searchable=searchable,
         results=shown, total_albums=len(results),
         total_files=sum(len(r.flagged) for r in results),

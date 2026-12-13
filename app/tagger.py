@@ -37,6 +37,8 @@ class FileTags:
     has_picture: bool = False
     bitrate: Optional[int] = None  # kbps; the average for VBR
     vbr: bool = False              # variable or average bitrate (MP3 only)
+    track_total: Optional[int] = None  # tracks on the disc, if the tags say
+    genre: str = ""                # several are joined with "; "
 
 
 def _first(tags, key: str) -> str:
@@ -63,6 +65,11 @@ def read_tags(path: str, task_id: str = "") -> FileTags:
     return info
 
 
+def _total(text: str) -> Optional[int]:
+    """The 12 in a "3/12" track number."""
+    return _leading_int(text.partition("/")[2])
+
+
 def _kbps(audio) -> Optional[int]:
     return round(audio.info.bitrate / 1000) or None
 
@@ -80,6 +87,9 @@ def _read_flac(path: str, info: FileTags) -> None:
     info.duration = audio.info.length if audio.info else None
     info.has_picture = bool(audio.pictures)
     info.bitrate = _kbps(audio)
+    info.track_total = (_total(_first(tags, "tracknumber")) or _leading_int(_first(tags, "tracktotal"))
+                        or _leading_int(_first(tags, "totaltracks")))
+    info.genre = "; ".join(g.strip() for g in (tags.get("genre") if tags else None) or [] if g.strip())
 
 
 def _read_mp3(path: str, info: FileTags) -> None:
@@ -100,6 +110,9 @@ def _read_mp3(path: str, info: FileTags) -> None:
     info.duration = audio.info.length if audio.info else None
     info.has_picture = bool(tags.getall("APIC")) if tags else False
     info.bitrate = _kbps(audio)
+    info.track_total = _total(text("TRCK"))
+    genre = tags.get("TCON") if tags else None
+    info.genre = "; ".join(g.strip() for g in genre.genres if g.strip()) if genre is not None else ""
     info.vbr = audio.info.bitrate_mode in (BitrateMode.VBR, BitrateMode.ABR)
 
 
