@@ -8,6 +8,7 @@ restart only new or changed files are read again.
 import hashlib
 import logging
 import os
+import re
 import threading
 import time
 from collections import Counter
@@ -113,9 +114,15 @@ def _row(path: str, entry: Entry) -> tuple:
     return (path, entry.stamp, asdict(entry.tags))
 
 
+def _is_hidden(folder_name: str) -> bool:
+    """True for system folders like ".Trash-1000" or ".stfolder", but not for
+    music that starts with a dot: "...But Seriously", ".38 Special"."""
+    return re.match(r"\.[^.\d\s]", folder_name) is not None
+
+
 def _walk(root: str):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if not _is_hidden(d)]
         for name in filenames:
             if name.lower().endswith(tagger.AUDIO_EXTS):
                 yield os.path.join(dirpath, name)
