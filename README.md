@@ -89,6 +89,23 @@ First / Previous / page numbers / Next / Last buttons and a "go to page" box.
 - **Queue files are excluded:** files still in the Queue tab are left out of
   the Library tab.
 
+## Deleting files
+
+Files have a **Delete** button in the Library tab (expand the album) and a
+**Delete file** button in the Queue tab. After you confirm, the file is
+removed permanently; there is no recycle bin. Folders and cover images are
+left alone. If Lidarr monitors the album, it may download the track again.
+
+Albums with problems only list the affected files. To see every file, choose
+*all albums* and untick all the problems.
+
+## Rescanning Navidrome
+
+With `NAVIDROME_URL` and `NAVIDROME_API_KEY` set, a **Rescan Navidrome**
+button appears at the top of every page. It starts a normal (quick) library
+scan and shows progress. It needs Navidrome 0.65 or later, and the API key
+must belong to an admin user.
+
 ## Replacing low-bitrate albums with Lidarr
 
 With `LIDARR_URL` and `LIDARR_API_KEY` set, albums in the Library tab that
@@ -178,6 +195,8 @@ Pending albums have a **Look up on Discogs** button (shown once
 | `LIDARR_URL` | _(empty)_ | Lidarr's address, e.g. `http://lidarr:8686` (include the URL base if you use one). |
 | `LIDARR_API_KEY` | _(empty)_ | Lidarr API key (Settings → General); enables "Find better copy in Lidarr". |
 | `LIDARR_VERIFY_SSL` | `true` | Set to `false` if Lidarr uses HTTPS with a self-signed certificate. |
+| `NAVIDROME_URL` | _(empty)_ | Navidrome's address, e.g. `http://navidrome:4533` (include the base URL path if you use one). |
+| `NAVIDROME_API_KEY` | _(empty)_ | API key of a Navidrome admin user; enables "Rescan Navidrome". |
 | `DATA_DIR` | `/config` | Where the database lives (library index, Discogs track counts). Mount a folder here to keep it across restarts. |
 
 ## Web UI

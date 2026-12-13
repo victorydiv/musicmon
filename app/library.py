@@ -284,7 +284,7 @@ def propose_moves() -> int:
     Nothing moves until it's approved. Files without an album tag can't be
     placed; they stay in the Library tab, flagged as loose. Files already
     queued or skipped aren't proposed again."""
-    known = {t.source for t in tasks.store.all() if t.status != tasks.DONE}
+    known = {t.source for t in tasks.store.all() if t.status not in (tasks.DONE, tasks.DELETED)}
     dests: dict[tuple, str] = {}
     count = 0
     for path, tags in sorted(loose_files().items()):

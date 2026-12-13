@@ -11,6 +11,7 @@ PROCESSING = "processing"
 DONE = "done"
 ERROR = "error"
 SKIPPED = "skipped"
+DELETED = "deleted"
 
 _ACTIVE_STATUSES = (PENDING, APPROVED, PROCESSING, ERROR)
 

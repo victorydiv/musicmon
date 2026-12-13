@@ -65,6 +65,11 @@ LIDARR_API_KEY = os.environ.get("LIDARR_API_KEY", "").strip()
 # Set to false if Lidarr uses HTTPS with a self-signed certificate.
 LIDARR_VERIFY_SSL = _bool_env("LIDARR_VERIFY_SSL", True)
 
+# Navidrome, for the "Rescan Navidrome" button (hidden unless both are set).
+# The API key must belong to an admin user; needs Navidrome 0.65+.
+NAVIDROME_URL = os.environ.get("NAVIDROME_URL", "").strip().rstrip("/")
+NAVIDROME_API_KEY = os.environ.get("NAVIDROME_API_KEY", "").strip()
+
 # Where musicmon keeps its database (library index, Discogs track counts).
 # Mount a folder here so the library doesn't need a full re-read on restart.
 DATA_DIR = os.environ.get("DATA_DIR", "/config")

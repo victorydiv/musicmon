@@ -88,7 +88,7 @@
         {% endif %}
       </div>
       <table class="grid">
-        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th></tr></thead>
+        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th><th></th></tr></thead>
         <tbody>
         {% for t, hits in r.rows %}
           <tr>
@@ -101,6 +101,7 @@
             <td style="white-space:nowrap">{% if t.bitrate %}{{ t.bitrate }}k{% if t.vbr %} VBR{% endif %}{% else %}&mdash;{% endif %}</td>
             <td class="{{ 'ok' if t.has_picture else 'bad' }}">{{ "✓" if t.has_picture else "✕" }}</td>
             <td>{% for key in criteria if key in hits %}<span class="issue">{{ criteria[key] }}</span>{% else %}<span class="dim">&mdash;</span>{% endfor %}</td>
+            <td><button class="btn small delete" type="button" data-folder="{{ r.folder }}" data-id="{{ t.task_id }}" data-name="{{ t.filename }}">Delete</button></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -139,6 +140,24 @@
   document.querySelectorAll(".ts").forEach(el => {
     el.textContent = new Date(parseFloat(el.dataset.ts) * 1000).toLocaleString();
   });
+
+  document.querySelectorAll("button.delete").forEach(btn => btn.addEventListener("click", async () => {
+    const { folder, id, name } = btn.dataset;
+    if (!confirm(`Permanently delete this file? This can't be undone.\n\n${name}\nin ${folder}`)) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch("{{ url_for('library_delete') }}", { method: "POST", body: new URLSearchParams({ folder, id }) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      const row = btn.closest("tr");
+      row.style.opacity = .45;
+      row.style.textDecoration = "line-through";
+      btn.replaceWith("Deleted");
+    } catch (e) {
+      alert(e.message);
+      btn.disabled = false;
+    }
+  }));
 
   // "Find better copy in Lidarr": start the search, then follow it to the end.
   document.querySelectorAll("button.lidarr").forEach(btn => btn.addEventListener("click", async () => {

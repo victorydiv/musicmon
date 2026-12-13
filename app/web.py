@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from flask import (Flask, Response, abort, jsonify, make_response, redirect, render_template,
                    request, url_for)
 
-from app import config, converter, discogs, library, lidarr, state, tagger, tasks
+from app import config, converter, discogs, library, lidarr, navidrome, state, tagger, tasks
 
 log = logging.getLogger("musicmon.web")
 
@@ -176,6 +176,24 @@ def approve(task_id):
 @app.route("/tasks/<task_id>/skip", methods=["POST"])
 def skip(task_id):
     tasks.store.update(task_id, status=tasks.SKIPPED)
+    return redirect(url_for("index"))
+
+
+@app.route("/tasks/<task_id>/delete", methods=["POST"])
+def delete_task_file(task_id):
+    """Permanently delete the file behind a pending or failed task."""
+    task = tasks.store.get(task_id)
+    if not task or task.status not in _EDITABLE:
+        return _message("Can't delete this file",
+                        "It's no longer waiting for review (already approved, converting or handled).", status=409)
+    try:
+        Path(task.source).unlink(missing_ok=True)
+    except OSError as exc:
+        log.error("Couldn't delete %s: %s", task.source, exc)
+        return _message("Couldn't delete the file", f"{task.source}\n\n{exc}", status=500)
+    log.info("Deleted by user: %s", task.source)
+    tasks.store.update(task_id, status=tasks.DELETED)
+    library.refresh_folder(os.path.dirname(task.source))
     return redirect(url_for("index"))
 
 
@@ -587,6 +605,27 @@ def library_cover():
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
+@app.route("/library/delete", methods=["POST"])
+def library_delete():
+    """Permanently delete one file listed in the Library tab."""
+    folder = os.path.normpath(request.form.get("folder", ""))
+    if not _inside_library(folder):
+        abort(404)
+    wanted = request.form.get("id", "")
+    path = next((f.path for f in library.folder_files(folder, _active_queue_paths())
+                 if f.task_id == wanted), None)
+    if not path:
+        return jsonify({"error": "That file is no longer here, or it's in the Queue tab. Reload the page."}), 409
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError as exc:
+        log.error("Couldn't delete %s: %s", path, exc)
+        return jsonify({"error": f"Couldn't delete the file: {exc}"}), 500
+    log.info("Deleted by user: %s", path)
+    library.refresh_folder(folder)
+    return jsonify({"deleted": True})
+
+
 @app.route("/library/lidarr", methods=["POST"])
 def library_lidarr():
     """Ask Lidarr to look for a better copy of one album."""
@@ -612,6 +651,22 @@ def library_lidarr_status(command_id):
     try:
         return jsonify(lidarr.command_status(command_id))
     except lidarr.LidarrError as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@app.context_processor
+def _navidrome_button() -> dict:
+    return {"navidrome_enabled": navidrome.enabled()}
+
+
+@app.route("/navidrome/scan", methods=["GET", "POST"])
+def navidrome_scan():
+    """POST starts a Navidrome library scan; GET reports on the current one."""
+    if not navidrome.enabled():
+        abort(404)
+    try:
+        return jsonify(navidrome.start_scan() if request.method == "POST" else navidrome.scan_status())
+    except navidrome.NavidromeError as exc:
         return jsonify({"error": str(exc)}), 502
 
 

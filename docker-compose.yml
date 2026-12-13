@@ -26,6 +26,10 @@ services:
       # key empty to hide the button.
       - LIDARR_URL=http://lidarr:8686
       - LIDARR_API_KEY=
+      # "Rescan Navidrome" button. Needs Navidrome 0.65+ and an admin user's API key,
+      # on the same Docker network. Leave the key empty to hide the button.
+      - NAVIDROME_URL=http://navidrome:4533
+      - NAVIDROME_API_KEY=
     ports:
       # Change the left (host) side to whatever port you want to use, e.g. "9091:8080".
       - "8080:8080"

@@ -17,6 +17,8 @@
       <div class="actions">
         <button class="approve" type="submit">{{ approve_label }}</button>
         <button class="skip" type="submit" formaction="{{ url_for('skip', task_id=t.id) }}" formnovalidate>Skip</button>
+        <button class="delete" type="submit" formaction="{{ url_for('delete_task_file', task_id=t.id) }}" formnovalidate
+                data-path="{{ t.source }}" onclick="return confirm('Permanently delete this file? This can\'t be undone.\n\n' + this.dataset.path)">Delete file</button>
       </div>
     </form>
   </div>

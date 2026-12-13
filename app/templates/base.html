@@ -16,7 +16,40 @@
 <nav class="tabs">
   <a href="{{ url_for('index') }}" class="{{ 'active' if _tab == 'queue' }}">Queue</a>
   <a href="{{ url_for('library_page') }}" class="{{ 'active' if _tab == 'library' }}">Library</a>
+  {%- if navidrome_enabled %}
+  <span class="nav-tools"><span class="muted" id="navidrome-note" role="status"></span>
+    <button class="btn small" type="button" id="navidrome-scan">Rescan Navidrome</button></span>
+  {%- endif %}
 </nav>
 {% block content %}{% endblock %}
+{%- if navidrome_enabled %}
+<script>
+(() => {
+  const btn = document.getElementById("navidrome-scan"), note = document.getElementById("navidrome-note");
+  const call = async method => {
+    const r = await fetch("{{ url_for('navidrome_scan') }}", { method, cache: "no-store" });
+    const data = await r.json();
+    if (data.error) throw new Error(data.error);
+    return data;
+  };
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    note.textContent = "Starting scan…";
+    try {
+      let s = await call("POST");
+      while (s.scanning) {
+        note.textContent = `Navidrome is scanning… ${s.count} files`;
+        await new Promise(done => setTimeout(done, 2000));
+        s = await call("GET");
+      }
+      note.textContent = "Navidrome scan finished";
+    } catch (e) {
+      note.textContent = e.message;
+    }
+    btn.disabled = false;
+  });
+})();
+</script>
+{%- endif %}
 </body>
 </html>

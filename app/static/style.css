@@ -127,3 +127,5 @@ table.candidates tr.count-match td { background:#14261a; }
 .show-opts label { display:flex; gap:.3rem; align-items:center; flex:none; min-width:0; margin:0; font-size:.9em; color:#ddd; }
 .show-opts input { width:auto; }
 .mode.disabled { opacity:.4; }
+button.delete, .btn.delete { background:#7f1d1d; color:#fff; }
+.nav-tools { margin-left:auto; display:flex; gap:.6rem; align-items:center; }
