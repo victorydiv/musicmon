@@ -632,23 +632,32 @@ def library_cover():
 
 @app.route("/library/delete", methods=["POST"])
 def library_delete():
-    """Permanently delete one file listed in the Library tab."""
+    """Permanently delete one or more files of an album in the Library tab."""
     folder = os.path.normpath(request.form.get("folder", ""))
     if not _inside_library(folder):
         abort(404)
-    wanted = request.form.get("id", "")
-    path = next((f.path for f in library.folder_files(folder, _active_queue_paths())
-                 if f.task_id == wanted), None)
-    if not path:
-        return jsonify({"error": "That file is no longer here, or it's in the Queue tab. Reload the page."}), 409
-    try:
-        Path(path).unlink(missing_ok=True)
-    except OSError as exc:
-        log.error("Couldn't delete %s: %s", path, exc)
-        return jsonify({"error": f"Couldn't delete the file: {exc}"}), 500
-    log.info("Deleted by user: %s", path)
+    wanted = set(request.form.getlist("id"))
+    found = {f.task_id: f.path for f in library.folder_files(folder, _active_queue_paths())
+             if f.task_id in wanted}
+    if not found:
+        return jsonify({"error": "Those files are no longer here, or they're in the Queue tab. Reload the page."}), 409
+    deleted, errors = [], []
+    for file_id, path in found.items():
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError as exc:
+            log.error("Couldn't delete %s: %s", path, exc)
+            errors.append(f"Couldn't delete {Path(path).name}: {exc}")
+            continue
+        log.info("Deleted by user: %s", path)
+        deleted.append(file_id)
+    if len(found) < len(wanted):
+        errors.append(f"{len(wanted) - len(found)} file(s) are no longer here, or they're in the Queue tab.")
     library.refresh_folder(folder)
-    return jsonify({"deleted": True})
+    result = {"deleted": deleted}
+    if errors:
+        result["error"] = "\n".join(errors)
+    return jsonify(result), 200 if deleted else 500
 
 
 @app.route("/library/tags", methods=["GET", "POST"])

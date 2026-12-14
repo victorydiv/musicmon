@@ -150,3 +150,10 @@ th[aria-sort=descending] button.sort::after { content:" ▼"; }
 #tags-dialog textarea { width:100%; box-sizing:border-box; background:#222; color:#eee; border:1px solid #444;
                         border-radius:4px; padding:.4rem; font:inherit; resize:vertical; display:block; }
 .tags-add { margin:.6rem 0 0 .5rem; }
+
+/* ---- selecting files to delete ---- */
+.delete-selected { background:#7f1d1d; }
+.btn[hidden] { display:none; }
+table.grid .pick { width:1%; }
+.pick input { width:16px; height:16px; margin:0; display:block; cursor:pointer; }
+tr.deleted { opacity:.45; text-decoration:line-through; }

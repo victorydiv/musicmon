@@ -113,12 +113,14 @@
           <button class="btn discogs lidarr" type="button" data-folder="{{ r.folder }}">Find better copy in Lidarr</button>
           <span class="muted lidarr-note" role="status"></span>
         {% endif %}
+        <button class="btn delete-selected" type="button" data-folder="{{ r.folder }}" hidden>Delete selected</button>
       </div>
       <table class="grid sortable">
-        <thead><tr><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th><th></th></tr></thead>
+        <thead><tr><th class="pick"><input type="checkbox" class="pick-all" aria-label="Select all files" title="Select all"></th><th>File</th><th>Title</th><th>Artist</th><th>Album</th><th>#</th><th>Year</th><th>Bitrate</th><th>Art</th><th>Problems</th><th></th></tr></thead>
         <tbody>
         {% for t, hits in r.rows %}
           <tr>
+            <td class="pick"><input type="checkbox" class="pick-file" value="{{ t.task_id }}" data-name="{{ t.filename }}" aria-label="Select {{ t.filename }}" autocomplete="off"></td>
             <td style="word-break:break-all">{{ t.filename }}</td>
             <td class="{{ 'bad' if not t.title }}">{{ t.title or "—" }}</td>
             <td class="{{ 'bad' if not t.artist }}">{{ t.artist or "—" }}</td>
@@ -186,23 +188,55 @@
     el.textContent = new Date(parseFloat(el.dataset.ts) * 1000).toLocaleString();
   });
 
-  document.querySelectorAll("button.delete").forEach(btn => btn.addEventListener("click", async () => {
-    const { folder, id, name } = btn.dataset;
-    if (!confirm(`Permanently delete this file? This can't be undone.\n\n${name}\nin ${folder}`)) return;
+  // Deleting: one file with its own button, or all the ticked files of an album.
+  async function deleteFiles(folder, boxes, btn) {
+    const names = boxes.map(b => b.dataset.name);
+    const list = names.slice(0, 15).join("\n") + (names.length > 15 ? `\n…and ${names.length - 15} more` : "");
+    const what = names.length === 1 ? "this file" : `these ${names.length} files`;
+    if (!confirm(`Permanently delete ${what}? This can't be undone.\n\n${list}\n\nin ${folder}`)) return;
     btn.disabled = true;
     try {
-      const r = await fetch("{{ url_for('library_delete') }}", { method: "POST", body: new URLSearchParams({ folder, id }) });
+      const form = new URLSearchParams({ folder });
+      boxes.forEach(b => form.append("id", b.value));
+      const r = await fetch("{{ url_for('library_delete') }}", { method: "POST", body: form });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
-      const row = btn.closest("tr");
-      row.style.opacity = .45;
-      row.style.textDecoration = "line-through";
-      btn.replaceWith("Deleted");
+      const deleted = new Set(data.deleted || []);
+      boxes.filter(b => deleted.has(b.value)).forEach(b => {
+        const row = b.closest("tr");
+        row.classList.add("deleted");
+        row.querySelectorAll("button").forEach(x => x.remove());
+        row.cells[row.cells.length - 1].textContent = "Deleted";
+        b.remove();
+      });
+      if (data.error) alert(data.error);
     } catch (e) {
       alert(e.message);
-      btn.disabled = false;
     }
-  }));
+    btn.disabled = false;
+  }
+
+  document.querySelectorAll("details.album").forEach(album => {
+    const all = album.querySelector(".pick-all"), btn = album.querySelector(".delete-selected");
+    const boxes = () => [...album.querySelectorAll(".pick-file")];
+    const ticked = () => boxes().filter(b => b.checked);
+    const sync = () => {
+      const n = ticked().length, total = boxes().length;
+      btn.hidden = !n;
+      btn.textContent = `Delete ${n} selected`;
+      all.checked = n > 0 && n === total;
+      all.indeterminate = n > 0 && n < total;
+      all.disabled = !total;
+    };
+    all.addEventListener("change", () => { boxes().forEach(b => { b.checked = all.checked; }); sync(); });
+    album.addEventListener("change", e => { if (e.target.matches(".pick-file")) sync(); });
+    btn.addEventListener("click", async () => { await deleteFiles(btn.dataset.folder, ticked(), btn); sync(); });
+    album.querySelectorAll("button.delete").forEach(one => one.addEventListener("click", async () => {
+      await deleteFiles(one.dataset.folder, [one.closest("tr").querySelector(".pick-file")], one);
+      sync();
+    }));
+    all.checked = false;
+    sync();
+  });
 
   // "Find better copy in Lidarr": start the search, then follow it to the end.
   document.querySelectorAll("button.lidarr").forEach(btn => btn.addEventListener("click", async () => {

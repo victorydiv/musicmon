@@ -123,7 +123,9 @@ Mp3tag's Alt+T window, so you can change, add or remove any of them.
 ## Deleting files
 
 Files have a **Delete** button in the Library tab (expand the album) and a
-**Delete file** button in the Queue tab. After you confirm, the file is
+**Delete file** button in the Queue tab. To delete several at once, tick them
+in the album's file list (the box in the header ticks them all) and click
+**Delete selected** at the top of the album. After you confirm, files are
 removed permanently; there is no recycle bin. Folders and cover images are
 left alone. If Lidarr monitors the album, it may download the track again.
 
