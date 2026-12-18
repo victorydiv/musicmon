@@ -8,7 +8,7 @@ from pathlib import Path
 
 from watchdog.observers import Observer
 
-from app import config, pipeline, web
+from app import config, lidarr, pipeline, web
 from app.converter import convert_file
 from app.watcher import FlacEventHandler
 
@@ -30,8 +30,8 @@ def _submit(scan_executor: ThreadPoolExecutor, convert_executor: ThreadPoolExecu
         try:
             if config.REQUIRE_APPROVAL:
                 pipeline.propose_task(path)
-            else:
-                convert_file(path)
+            elif convert_file(path):
+                lidarr.files_changed(path.parent)
         finally:
             with _seen_lock:
                 _seen.discard(key)

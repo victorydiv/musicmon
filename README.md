@@ -159,6 +159,10 @@ If the profile would block a replacement, the button says why instead of
 searching. If Lidarr's records don't match the files on disk (e.g. they were
 converted or renamed since), it rescans the artist's folder first.
 
+musicmon also asks Lidarr to rescan an artist after converting, moving or
+renaming their files, about 30 seconds after the last change. The artist has
+to be in Lidarr already. Deleting files or editing tags doesn't trigger a rescan.
+
 ## Loose MP3s in artist folders
 
 MP3s sitting directly in an artist's folder instead of an album folder are
@@ -218,7 +222,7 @@ Pending albums have a **Look up on Discogs** button (shown once
 | `STABILITY_TIMEOUT` | `3600` | Give up waiting for stability after this many seconds. |
 | `MAX_WORKERS` | `2` | Number of concurrent ffmpeg conversions. |
 | `SCAN_ON_START` | `true` | Scan `WATCH_DIR` for pre-existing `.flac` files on startup. |
-| `ORGANIZE_BY_ALBUM` | `true` | Move files into a sibling folder named after their `ALBUM` tag if not already organized that way. |
+| `ORGANIZE_BY_ALBUM` | `true` | Move files into a sibling folder named after their `ALBUM` tag if not already organized that way. Lidarr's `Album (2001)` folders, and disc folders like `CD 01` inside them, count as organized. |
 | `REQUIRE_APPROVAL` | `true` | Queue proposed work for review/approval in the web UI instead of processing automatically. |
 | `WEB_ENABLED` | `true` | Enable the web UI. |
 | `WEB_PORT` | `8080` | Port the web UI listens on inside the container (map it with `ports:` in compose). |
@@ -226,7 +230,7 @@ Pending albums have a **Look up on Discogs** button (shown once
 | `LOG_LEVEL` | `INFO` | Python logging level. |
 | `DISCOGS_TOKEN` | _(empty)_ | Discogs personal access token; enables "Look up on Discogs" for pending albums. |
 | `LIDARR_URL` | _(empty)_ | Lidarr's address, e.g. `http://lidarr:8686` (include the URL base if you use one). |
-| `LIDARR_API_KEY` | _(empty)_ | Lidarr API key (Settings → General); enables "Find better copy in Lidarr". |
+| `LIDARR_API_KEY` | _(empty)_ | Lidarr API key (Settings → General); enables "Find better copy in Lidarr" and automatic rescans after files change. |
 | `LIDARR_VERIFY_SSL` | `true` | Set to `false` if Lidarr uses HTTPS with a self-signed certificate. |
 | `NAVIDROME_URL` | _(empty)_ | Navidrome's address, e.g. `http://navidrome:4533` (include the base URL path if you use one). |
 | `NAVIDROME_API_KEY` | _(empty)_ | API key of a Navidrome admin user; enables "Rescan Navidrome". |
@@ -248,9 +252,10 @@ LAN or behind your own reverse proxy/auth layer.
 - Set `PUID`/`PGID` to match the user that owns your media library so the
   container can read/write/delete files and the resulting MP3s keep sane
   ownership.
-- If you use Lidarr/Beets/etc. to track exact file paths, trigger a library
-  rescan after conversion (e.g. a scheduled rescan task) so it picks up the
-  renamed `.mp3` in place of the `.flac`.
+- If you use Beets or another program that tracks exact file paths, trigger a
+  library rescan after conversion (e.g. a scheduled rescan task) so it picks up
+  the `.mp3` in place of the `.flac`. Lidarr is told automatically when
+  `LIDARR_URL` and `LIDARR_API_KEY` are set.
 - Conversion preserves metadata tags and a single embedded cover image (if
   present) via ffmpeg's stream mapping.
 

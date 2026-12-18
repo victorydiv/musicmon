@@ -519,6 +519,7 @@ def discogs_apply(release_id):
 
     if renames:
         failures += _rename_files(renames)
+        lidarr.files_changed(aset.key)
     if aset.kind == "library":
         library.refresh_folder(aset.key)
         library.propose_moves()  # loose MP3s that now have an album tag
@@ -746,6 +747,7 @@ def _run_task(task_id: str) -> None:
         return
     if ok:
         tasks.store.update(task_id, status=tasks.DONE, error=None)
+        lidarr.files_changed(os.path.dirname(task.source), task.dest_dir)
         try:
             library.refresh_folder(task.dest_dir)  # new MP3 shows up in the Library tab
             if task.move_only:

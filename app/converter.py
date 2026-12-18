@@ -17,6 +17,13 @@ _move_lock = threading.Lock()
 
 _INVALID_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
+# "Album (2001)", as Lidarr names album folders by default.
+_YEAR_SUFFIX = re.compile(r"\s*[(\[]\d{4}[)\]]\s*$")
+# "CD 01", "Disc 2", "Digital Media 01", '12" Vinyl 01': one disc of an album.
+_DISC_FOLDER = re.compile(
+    r"(?:.*\W)?(?:cd|sacd|hdcd|cd-r|dis[ck]|dvd|dvd-audio|dvd-video|blu-ray|vinyl|cassette|media|medium)"
+    r"[\s_-]*\d{1,2}", re.IGNORECASE)
+
 
 def wait_until_stable(path: Path) -> bool:
     """Poll the file's size until it stops changing (or it disappears/times out).
@@ -142,28 +149,45 @@ def sanitize_folder_name(name: str) -> str:
     return sanitize_name(name, "Unknown Album")
 
 
+def _letters(name: str) -> str:
+    """Just the letters and digits, as programs replace the characters that
+    aren't allowed in folder names differently ("A: B" -> "A - B" or "A_ B")."""
+    return "".join(c for c in name.casefold() if c.isalnum())
+
+
+def _named_after(folder: Path, album: str) -> bool:
+    """True if `folder` is called `album`, with or without a year after it."""
+    names = {folder.name, _YEAR_SUFFIX.sub("", folder.name)}
+    target = sanitize_folder_name(album).strip().lower()
+    if any(n.strip().lower() == target for n in names):
+        return True
+    want = _letters(album)
+    return bool(want) and any(_letters(n) == want for n in names)
+
+
+def in_album_folder(path: Path, album: str) -> bool:
+    """True if the file already sits in its album's folder, or in a disc
+    folder ("CD 01") inside it."""
+    folder = path.parent
+    return _named_after(folder, album) or (
+        _DISC_FOLDER.fullmatch(folder.name.strip()) is not None and _named_after(folder.parent, album))
+
+
 def proposed_dest_dir(path: Path, album: str | None) -> Path:
     """Folder a file should end up in: a sibling folder named after its album,
     unless it already sits in one (or album organizing is off)."""
-    if not config.ORGANIZE_BY_ALBUM or not album:
+    if not config.ORGANIZE_BY_ALBUM or not album or in_album_folder(path, album):
         return path.parent
-    target_name = sanitize_folder_name(album)
-    if path.parent.name.strip().lower() == target_name.strip().lower():
-        return path.parent
-    return path.parent / target_name
+    return path.parent / sanitize_folder_name(album)
 
 
 def ensure_album_folder(src: Path) -> Path:
     """Move src into a sibling folder named after its ALBUM tag, if not already there."""
     album = read_album_tag(src)
-    if not album:
+    target_dir = proposed_dest_dir(src, album)
+    if target_dir == src.parent:
         return src
 
-    target_name = sanitize_folder_name(album)
-    if src.parent.name.strip().lower() == target_name.strip().lower():
-        return src
-
-    target_dir = src.parent / target_name
     target_path = target_dir / src.name
     if target_path.exists():
         log.warning("Album folder target already exists, leaving in place: %s", target_path)
